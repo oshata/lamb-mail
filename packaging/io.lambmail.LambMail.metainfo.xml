@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.1.4" date="2026-12-18">
+      <description>
+        <p>Compact classic Preferences toolbar and tight form layout for Settings, fix light-on-white dropdown styling on dark themes with explicit color-scheme and appearance rules, and keep field heights slim across all tabs.</p>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-12-17">
       <description>
         <p>Redesign the Settings window into a two-pane Preferences layout with category sidebar navigation, grouped inset cards, styled switches and inputs, and clean separation for General, Accounts, Composing &amp; Signatures, Rules, AI &amp; MCP, Import &amp; Export, and Updates.</p>

@@ -31,6 +31,7 @@
 }
 
 :root[data-theme="dark"], :root:not([data-theme]) {
+  color-scheme: dark;
   --bg-window: #1E1E1E;
   --bg-content: #1C1C1E;
   --bg-sidebar: rgba(38, 38, 40, 0.72);
@@ -45,6 +46,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg-window: #ECECEC;
   --bg-content: #FFFFFF;
   --bg-sidebar: rgba(246, 246, 246, 0.72);
@@ -63,6 +65,7 @@
    against true black, and translucency DROPPED not reduced — blurring a
    backdrop into black yields black, so the blur pass is pure cost (§2.1). */
 :root[data-theme="oled"] {
+  color-scheme: dark;
   --bg-window: #000000;
   --bg-content: #000000;
   --bg-sidebar: #000000;

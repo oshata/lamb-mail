@@ -704,6 +704,19 @@ export const INTERACTION_CASES: readonly Case[] = [
         const navs = () => qa("#settings .settings-nav-item");
         if (navs().length < 7) return false;
 
+        const sel = q("#settings select") as HTMLElement | null;
+        if (!sel) return false;
+        const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const selStyle = getComputedStyle(sel);
+        if (selStyle.appearance !== "none") return false;
+        if (sel.getBoundingClientRect().height > Math.round(rootPx * 2.1)) return false;
+        if (
+          document.documentElement.dataset["theme"] === "dark" &&
+          selStyle.backgroundColor === "rgb(255, 255, 255)"
+        ) {
+          return false;
+        }
+
         const rulesBtn = navs().find((el) => el.textContent?.includes("Rules"));
         const aiBtn = navs().find((el) => el.textContent?.includes("AI & MCP"));
         if (!rulesBtn || !aiBtn) return false;
