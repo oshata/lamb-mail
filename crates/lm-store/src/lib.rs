@@ -927,7 +927,7 @@ impl ReaderPool {
         }
 
         let mut joins = Vec::with_capacity(threads);
-        for (n, conn) in conns.into_iter().enumerate() {
+        for (n, mut conn) in conns.into_iter().enumerate() {
             let rx = rx.clone();
             let thread_stop = stop.clone();
             joins.push(
@@ -964,7 +964,7 @@ impl ReaderPool {
                                 // would hang with no way to tell it from a
                                 // deadlock.
                                 let stopping = thread_stop.clone();
-                                conn.progress_handler(
+                                let _ = conn.progress_handler(
                                     PROGRESS_OPS,
                                     Some(move || {
                                         tok.is_cancelled() || stopping.load(Ordering::SeqCst)
@@ -974,7 +974,7 @@ impl ReaderPool {
                             (job.run)(&conn);
                             // Disarmed before the next job: a handler holding a
                             // stale token would cancel an unrelated query.
-                            conn.progress_handler(
+                            let _ = conn.progress_handler(
                                 PROGRESS_OPS,
                                 None::<Box<dyn FnMut() -> bool + Send>>,
                             );

@@ -84,13 +84,13 @@ rustls-native-certs = "0.8"
 # thread, which on a blocking reader thread means a watcher thread (or a
 # runtime) per in-flight query; the progress handler runs in the querying
 # thread itself and needs neither.
-rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 # 04 §172's attachment-text extraction. See crates/lm-extract/Cargo.toml for
 # what was checked in cargo-deny's absence and why `zip` takes no default
 # features.
 pdf-extract = "0.12"
-zip = { version = "6", default-features = false, features = ["deflate"] }
-quick-xml = "0.38"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.41"
 # Channels only — see crates/lm-store/Cargo.toml for why the library does not
 # take a runtime.
 tokio = { version = "1", default-features = false, features = ["sync"] }

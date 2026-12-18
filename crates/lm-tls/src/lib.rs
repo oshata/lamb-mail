@@ -148,10 +148,11 @@ pub fn client_config(
         return Err(ConnectError::NoTrustAnchors);
     }
 
+    // rustls 0.23.49 marks ring deprecated in favour of aws-lc-rs; ring remains our intentional choice (Cargo.toml).
+    #[allow(deprecated)]
+    let builder = ClientConfig::builder();
     Ok(Arc::new(
-        ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
+        builder.with_root_certificates(roots).with_no_client_auth(),
     ))
 }
 
@@ -360,6 +361,7 @@ mod tests {
     #[test]
     fn a_host_the_policy_refuses_never_reaches_a_socket() {
         let policy = allowing("mail.example.com");
+        #[allow(deprecated)]
         let cfg = ClientConfig::builder()
             .with_root_certificates(rustls::RootCertStore::empty())
             .with_no_client_auth();
