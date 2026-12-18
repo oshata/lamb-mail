@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.1.3" date="2026-12-17">
+      <description>
+        <p>Redesign the Settings window into a two-pane Preferences layout with category sidebar navigation, grouped inset cards, styled switches and inputs, and clean separation for General, Accounts, Composing &amp; Signatures, Rules, AI &amp; MCP, Import &amp; Export, and Updates.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-17">
       <description>
         <p>Fix full-width Calendar and Contacts layout inside the main pane grid, add prominent Mail / Calendar / Contacts switcher tabs and View menu shortcuts, refresh mail folders after onboarding, and add an empty-account prompt to the sidebar.</p>

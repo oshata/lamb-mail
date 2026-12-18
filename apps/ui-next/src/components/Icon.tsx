@@ -30,6 +30,7 @@ const PATHS = {
   calendar: "M2.5 4h11v9.5h-11zM2.5 6.8h11M5.5 2.5v2.5M10.5 2.5v2.5",
   contacts: "M8 7.5a2.3 2.3 0 100-4.6 2.3 2.3 0 000 4.6zM3.2 13.5a4.8 4.8 0 019.6 0",
   sparkles: "M8 2.2l1.1 3.4L12.5 6.7 9.1 7.8 8 11.2 6.9 7.8 3.5 6.7 6.9 5.6zM12.5 10.5l.6 1.5 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z",
+  download: "M8 2.5v8M5 7.5l3 3 3-3M2.8 11.8v1.5h10.4v-1.5",
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -692,4 +692,45 @@ export const INTERACTION_CASES: readonly Case[] = [
       }
     },
   },
+  {
+    name: "settings dialog switches sections cleanly without horizontal overflow",
+    required: true,
+    run: async () => {
+      const gear = q('.toolbar [aria-label="Settings"]');
+      if (!gear) return false;
+      try {
+        click(gear);
+        if (!(await until(() => !!q("#settings.settings-dialog")))) return false;
+        const navs = () => qa("#settings .settings-nav-item");
+        if (navs().length < 7) return false;
+
+        const rulesBtn = navs().find((el) => el.textContent?.includes("Rules"));
+        const aiBtn = navs().find((el) => el.textContent?.includes("AI & MCP"));
+        if (!rulesBtn || !aiBtn) return false;
+
+        click(rulesBtn);
+        if (
+          !(await until(() => q("#settings .settings-heading")?.textContent?.trim() === "Rules"))
+        ) {
+          return false;
+        }
+
+        click(aiBtn);
+        if (
+          !(await until(() => q("#settings .settings-heading")?.textContent?.trim() === "AI & MCP"))
+        ) {
+          return false;
+        }
+
+        const text = q("#settings")?.textContent ?? "";
+        if (text.includes("\\$")) return false;
+
+        const scroll = q("#settings .settings-scroll") as HTMLElement | null;
+        return !!scroll && scroll.scrollWidth <= scroll.clientWidth + 2;
+      } finally {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await until(() => q("#settings") === null);
+      }
+    },
+  },
 ];
