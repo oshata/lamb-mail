@@ -1,6 +1,6 @@
 # Lamb Mail
 
-[![AppImage CI](https://github.com/oshata/lamb-mail/actions/workflows/appimage.yml/badge.svg)](https://github.com/oshata/lamb-mail/actions/workflows/appimage.yml)
+[![AppImage CI](https://github.com/oshata/lamb-mail/actions/workflows/appimage.yml/badge.svg?branch=main)](https://github.com/oshata/lamb-mail/actions/workflows/appimage.yml)
 
 **A fast, local-first email, calendar, and contacts app for Linux, distributed as a single AppImage.**
 
