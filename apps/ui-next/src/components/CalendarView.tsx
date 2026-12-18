@@ -90,9 +90,11 @@ function formatTimeShort(unixSecs: number): string {
 export function CalendarView({
   onOpenContacts,
   onOpenSync,
+  refreshTick,
 }: {
   readonly onOpenContacts?: () => void;
   readonly onOpenSync?: () => void;
+  readonly refreshTick?: number;
 } = {}) {
   const [span, setSpan] = useState<ViewSpan>("month");
   const [anchor, setAnchor] = useState<Date>(() => startOfDay(new Date()));
@@ -121,7 +123,7 @@ export function CalendarView({
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, refreshTick]);
 
   useEffect(() => {
     const q = nlText.trim();

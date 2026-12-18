@@ -175,14 +175,28 @@ interface Props {
   readonly onDeleteMailbox?: (mailboxId: number) => Promise<void>;
 }
 
-const ROLE_ICON: Record<string, string> = {
+const ROLE_ICON: Record<string, IconName> = {
   inbox: "inbox",
   sent: "sent",
   drafts: "drafts",
   trash: "trash",
   junk: "junk",
+  spam: "junk",
   archive: "archive",
 };
+
+function mailboxIcon(role: string | null, name: string): IconName {
+  const byRole = ROLE_ICON[(role ?? "").toLowerCase()];
+  if (byRole) return byRole;
+  const n = name.trim().toLowerCase();
+  if (n === "inbox") return "inbox";
+  if (n === "sent" || n === "sent mail" || n === "sent messages") return "sent";
+  if (n === "drafts" || n === "draft") return "drafts";
+  if (n === "archive" || n === "all mail") return "archive";
+  if (n === "junk" || n === "spam") return "junk";
+  if (n === "trash" || n === "deleted" || n === "deleted items" || n === "bin") return "trash";
+  return "folder";
+}
 
 /** One account header, for BOTH sidebar implementations.
  *
@@ -779,7 +793,7 @@ export function Sidebar(p: Props) {
         if (renamingId === b.id && p.onRenameMailbox) {
           out.push(
             <div key={`ren-mb-${b.id}`} className="row row-naming">
-              <Icon name={(ROLE_ICON[b.role ?? ""] ?? "inbox") as "inbox"} />
+              <Icon name={mailboxIcon(b.role, b.name)} />
               <input
                 className="smart-name"
                 autoFocus
@@ -856,7 +870,7 @@ export function Sidebar(p: Props) {
               }
             }}
           >
-            <Icon name={(ROLE_ICON[b.role ?? ""] ?? "inbox") as "inbox"} />
+            <Icon name={mailboxIcon(b.role, b.name)} />
             <span className="lbl">{b.name}</span>
             <span className="count">{b.unread > 0 ? b.unread : ""}</span>
           </div>,

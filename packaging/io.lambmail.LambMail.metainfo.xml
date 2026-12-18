@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.2.3" date="2026-12-18">
+      <description>
+        <p>Polish fixes: add missing Sent, Drafts, Junk, and custom folder SVG icons in the sidebar (with name fallback and strict typing), fix unified Favourites (All Inboxes, Flagged, Unread) and Smart Mailbox list virtualisation, search race, and refresh handling, and automatically refresh Calendar and Contacts when Settings closes after syncing.</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-18">
       <description>
         <p>Unified Mail sidebar with real Favourites (All Inboxes, Flagged, Unread) and role-ordered folders, custom folder rename/delete context menu, CalDAV/.ics and CardDAV sync UI with provider presets, inline Reading Pane Reply/Forward/Zoom/Print/Export .eml actions, live GitHub update check with SHA-256 verified AppImage downloads, plus Arch PKGBUILD and Flatpak manifest templates.</p>

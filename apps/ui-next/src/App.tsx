@@ -141,6 +141,7 @@ export function App() {
     id: 1,
     label: "INBOX",
   });
+  const [syncRefreshTick, setSyncRefreshTick] = useState(0);
 
   // ⚠ The self-test effect below OWNS the decision for a self-test run and
   // sets `source` itself, before it touches anything. Two effects racing to
@@ -546,7 +547,7 @@ export function App() {
       // `onSelectSmart` sets the query empty precisely so this effect does not
       // race it; restoring the mailbox here would overwrite the saved search's
       // results with the inbox, one frame after opening it.
-      if (openSmart !== undefined) return;
+      if (openSmart !== undefined || unifiedView !== null) return;
       let restore = true;
       void loadMessages(mailbox.id, "dateReceived", 0, 200).then((p) => {
         if (restore && p) setLoaded(p);
@@ -561,6 +562,7 @@ export function App() {
     // looking selected the moment the list stops showing it, or the sidebar
     // asserts something about the list that is no longer true.
     setOpenSmart(undefined);
+    setUnifiedView(null);
     const scoped = scopedQuery;
     void searchMessages(scoped, 0, 200).then((r) => {
       // ⚠ A stale response must not overwrite a newer one: typing produces a
@@ -577,7 +579,7 @@ export function App() {
     // effect re-fires whenever a smart mailbox is deselected, and on that path
     // the query has been empty all along, so it returns before touching the
     // list that has just replaced it.
-  }, [query, boxes, scope, mailbox, scopedQuery, openSmart]);
+  }, [query, boxes, scope, mailbox, scopedQuery, openSmart, unifiedView]);
 
   // Selecting a mailbox re-queries. ⚠ Skipped while deciding and in the
   // fixture path, where `mailbox.id` names nothing the store knows about.
@@ -653,6 +655,7 @@ export function App() {
   const onSelectSmart = useCallback((m: SmartMailbox) => {
     const id = Number(m.id);
     setQuery(EMPTY_QUERY);
+    setUnifiedView(null);
     setOpenSmart(id);
     setNaming(undefined);
     void searchMessages(m.predicate, 0, 200).then((r) => {
@@ -746,7 +749,11 @@ export function App() {
   // ⚠ The other two gaps are unchanged and still real: a search is its own
   // ordered set, and `subject` has no ordering in `Sort`.
   const canVirtualise =
-    source === "store" && queryIsEmpty(query) && serverSort !== undefined;
+    source === "store" &&
+    queryIsEmpty(query) &&
+    serverSort !== undefined &&
+    unifiedView === null &&
+    openSmart === undefined;
   const win = useMessageWindow(
     mailbox.id,
     serverSort ?? "dateReceived",
@@ -802,6 +809,9 @@ export function App() {
             setLoaded({ messages: r.messages, total: r.total, ...(r.error ? { error: r.error } : {}) });
           }
         }
+      } else if (unifiedView !== null) {
+        const p = await loadUnifiedMessages(unifiedView, serverSort ?? "dateReceived", 0, 200);
+        if (p) setLoaded(p);
       } else if (!queryIsEmpty(query)) {
         const r = await searchMessages(scopedQuery, 0, 200);
         if (r) {
@@ -813,10 +823,11 @@ export function App() {
         if (p) setLoaded(p);
       }
     },
-    [messages, virtualWindow, openSmart, smart, query, scopedQuery, mailbox.id, serverSort, grouped],
+    [messages, virtualWindow, openSmart, unifiedView, smart, query, scopedQuery, mailbox.id, serverSort, grouped],
   );
 
-  const activeMailboxId = openSmart === undefined && queryIsEmpty(query) ? mailbox.id : null;
+  const activeMailboxId =
+    openSmart === undefined && unifiedView === null && queryIsEmpty(query) ? mailbox.id : null;
 
   const onArchiveSelected = useCallback(() => {
     if (source !== "store" || selection.size === 0) return;
@@ -1617,6 +1628,7 @@ export function App() {
       <div className="panes">
         {mode === "calendar" ? (
           <CalendarView
+            refreshTick={syncRefreshTick}
             onOpenContacts={() => setMode("contacts")}
             onOpenSync={() => {
               setSettingsInitialTab("data");
@@ -1625,6 +1637,7 @@ export function App() {
           />
         ) : mode === "contacts" ? (
           <ContactsView
+            refreshTick={syncRefreshTick}
             onComposeTo={onComposeTo}
             onOpenSync={() => {
               setSettingsInitialTab("data");
@@ -1654,7 +1667,7 @@ export function App() {
           // mailbox can be named "", so it matches nothing by construction.
           selected={
             source === "store"
-              ? openSmart !== undefined || !queryIsEmpty(query)
+              ? openSmart !== undefined || unifiedView !== null || !queryIsEmpty(query)
                 ? ""
                 : mailbox.label
               : "All Inboxes"
@@ -1952,6 +1965,7 @@ export function App() {
           onClose={() => {
             setSettingsOpen(false);
             setSettingsInitialTab("general");
+            setSyncRefreshTick((t) => t + 1);
           }}
           setMenubar={setMenubar}
           setAddresses={setAddresses}
@@ -1987,7 +2001,7 @@ export function App() {
             aria-label="About Lamb Mail"
           >
             <h2>Lamb Mail</h2>
-            <p className="about-ver">Version 0.2.2</p>
+            <p className="about-ver">Version 0.2.3</p>
             <p className="about-desc">
               Local-first desktop email, calendar, and contacts for Linux.
             </p>

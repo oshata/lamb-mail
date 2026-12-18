@@ -62,9 +62,11 @@ function initialsOf(name: string): string {
 export function ContactsView({
   onComposeTo,
   onOpenSync,
+  refreshTick,
 }: {
   readonly onComposeTo: (email: string) => void;
   readonly onOpenSync?: () => void;
+  readonly refreshTick?: number;
 }) {
   const [contacts, setContacts] = useState<readonly ContactInfo[]>([]);
   const [query, setQuery] = useState("");
@@ -90,7 +92,7 @@ export function ContactsView({
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, refreshTick]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

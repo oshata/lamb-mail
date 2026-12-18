@@ -29,7 +29,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 rust-version = "1.90"
 # Licensed under Apache-2.0 (see LICENSE and docs/adr/0009-license-apache-2.md).
