@@ -1,51 +1,75 @@
 # Lamb Mail
 
-**A local-first Mail, Calendar, Contacts, and MCP Automation client for Linux, packaged as an AppImage.**
+[![AppImage CI](https://github.com/oshata/lamb-mail/actions/workflows/appimage.yml/badge.svg)](https://github.com/oshata/lamb-mail/actions/workflows/appimage.yml)
 
-Lamb Mail brings a fast three-pane keyboard-driven mail workflow, RFC 5545 calendar & CalDAV/CardDAV sync, optional model-agnostic LLM assistance (local or API), and bounded agentic automations to Linux without vendor lock-in.
+**A fast, local-first email, calendar, and contacts app for Linux, distributed as a single AppImage.**
 
-> All specification documents live in [`docs/`](docs/), and security architecture & verification reports are in [`SECURITY.md`](SECURITY.md) and [`docs/legal-review-1.0.md`](docs/legal-review-1.0.md).
+Lamb Mail stores your mail, schedules, and contacts locally on your machine, works offline by default, and includes optional AI assistance and user-approved automations without locking you into any cloud provider.
 
----
+## Features
 
-## Implemented Capabilities (Milestones M0–M6)
+- **Email:**
+  - Fast three-pane layout with full keyboard navigation.
+  - IMAP and SMTP support, including Gmail and Microsoft OAuth sign-in.
+  - Offline queueing with automatic retries when you reconnect.
+  - Rich-text compose with file attachments, auto-saved drafts, signatures, and Undo Send.
+  - Customizable mail rules and built-in junk filtering.
+- **Calendar & Contacts:**
+  - Day, week, month, and year calendar views with recurring-event and time zone support.
+  - CalDAV and CardDAV sync, meeting invite RSVPs, and quick natural-language event creation.
+  - Local address book with vCard import/export and smart recipient autocomplete.
+- **Privacy & Security by Default:**
+  - Local-first storage with full-text search across your messages and attachments.
+  - Encrypted TLS connections and OS keyring credential storage.
+  - Sanitized HTML email rendering inside an isolated viewer.
+  - Strict network controls, including a local-only mode that blocks all external connections.
+- **Optional AI & Automations:**
+  - Turned off by default—bring your own local model server or connect an API provider (such as Anthropic or OpenAI-compatible endpoints) with monthly spending limits.
+  - Summarize threads, draft replies, extract action items, and run hybrid keyword + semantic search.
+  - Built-in Model Context Protocol (MCP) support and bounded automations that require explicit approval for sensitive actions, support dry runs and undo, and record every action in an audit log.
+- **Migration, Accessibility & Languages:**
+  - Import existing mail and contacts from Apple Mail, Thunderbird profiles, and vCard files.
+  - Screen-reader and keyboard accessibility support.
+  - Available in English, Spanish, French, and Arabic (with full right-to-left layout support).
 
-- **Core & Security (`lm-policy`, `lm-store`, `lm-secrets`, `lm-sanitize`):**
-  - SQLite WAL + FTS5 single-writer / multi-reader pool with `CancellationToken` interruption and pre-migration snapshot guards.
-  - Pure-Rust TLS (`rustls`), single HTTP policy wrapper (`lm-policy`) with `local-only` / `configured` / `unrestricted` egress modes, `ammonia` HTML mail sanitisation inside an isolated `lmmail-body:` frame, and Secret Service / vault storage.
-- **Full Mail Engine (`lm-imap`, `lm-mime`, `lm-ingest`, `lm-smtp`, `lm-sync`, `lm-oauth`):**
-  - IMAP pool with IDLE, CONDSTORE/QRESYNC, Google/Microsoft OAuth (XOAUTH2), offline op-log coalescing & retry, rich-text `multipart/alternative` compose, attachments, drafts auto-save, Undo Send (`0–30 s`), signatures, deterministic rules (`RunAutomation`, `StopEvaluating`), and two-layer Junk filter.
-- **Calendar & Contacts (`lm-ical`, `lm-caldav`, `lm-carddav`):**
-  - Full RFC 5545 `RRULE` expander with `jiff` tzdb/DST support, Day/Week/Month/Year views, CalDAV sync (`sync-collection` + ETag fallback), iMIP RSVP with organizer alignment checks, natural-language event preview, CardDAV + local vCard 4.0 contacts, and weighted recipient autocomplete.
-- **LLM Assistant & MCP (`lm-llm`, `lm-mcp`):**
-  - Opt-in AI (off by default) supporting Anthropic, OpenAI-compatible, and loopback local `llama-server` profiles, pre-request monthly spend caps, thread summary, draft reply, structured extraction, and hybrid FTS5 + local embedding semantic search.
-  - Built-in `--mcp-server` stdio JSON-RPC 2.0 server & isolated MCP client (`@secret:` handles, BLAKE3 description-mutation checks, quarantine).
-- **Bounded Agentic Automation (`lm-automation`):**
-  - Hard execution bounds (8 steps, 5m wall clock, 100k tokens, 20 calls, max 2 concurrent), taint override (`Auto` upgraded to `Confirm`), explicit Approval Cards (10-minute TTL), Dry Run (`would_execute`), inverse-order Undo, append-only `audit_log` (90-day floor, JSONL/CSV export), Triage, and free/busy Scheduling.
-- **Polish, Import & Packaging (`lm-app`):**
-  - Apple Mail (`.mbox` / `.plist`), Thunderbird profile, and vCard 4.0 import/export.
-  - Fluent (`.ftl`) localization (`en`, `es`, `fr`, `ar` with RTL layout support), accessibility (`a11y.ts` + Orca release checklist), desktop integration, zsync + SHA-256/GPG update verification, `--uninstall`, and `x86_64` / `aarch64` AppImage pipeline.
+## Running the AppImage
 
----
+Pre-built AppImages are tested automatically across Ubuntu (22.04, 24.04), Debian (12, 13), Fedora (41, 42), Arch Linux, openSUSE Tumbleweed, and Linux Mint 22 for both `x86_64` and `aarch64`.
 
-## Verification & Development Commands
-
-No host `cargo` is required when using the repository container helpers:
+After downloading a `Lamb-Mail-*.AppImage` release:
 
 ```bash
-# Workspace crate tests & release gates
-bash packaging/cargo-in-container.sh test -p lm-policy -p lm-ical -p lm-caldav -p lm-carddav -p lm-llm -p lm-mcp -p lm-automation -p lm-store
-
-# Mutation / perturbation verification suite (BASE + 75 invariant checks)
-bash packaging/harness-run.sh perturb-app
-
-# Tauri command registry & legal/trademark gates
-bash packaging/command-registry.sh
-bash packaging/check-legal.sh
+chmod +x Lamb-Mail-*.AppImage
+./Lamb-Mail-*.AppImage
 ```
 
-See [`docs/legal-review-1.0.md`](docs/legal-review-1.0.md) and [`SECURITY.md`](SECURITY.md) before publishing releases.
+To cleanly remove desktop integration entries created by the AppImage:
+
+```bash
+./Lamb-Mail-*.AppImage --uninstall
+```
+
+## Building from Source & Development
+
+No host Rust or Node.js installation is required—the build and test scripts run inside a pinned Docker container:
+
+```bash
+# Build the release AppImage into dist/
+bash packaging/build.sh
+
+# Run the full workspace test suite
+bash packaging/cargo-in-container.sh test --workspace --locked
+
+# Launch-test the AppImage across supported Linux distributions
+bash packaging/test-matrix.sh
+```
+
+## Documentation & Security
+
+- Architecture specifications and design records live in [`docs/`](docs/).
+- Security architecture, threat model, and reporting instructions are in [`SECURITY.md`](SECURITY.md).
+- Release legal review notes are in [`docs/legal-review-1.0.md`](docs/legal-review-1.0.md).
 
 ## License
 
-Lamb Mail is licensed under the **Apache License, Version 2.0** (`Apache-2.0`). See [`LICENSE`](LICENSE) and [ADR-0009](docs/adr/0009-license-apache-2.md).
+Lamb Mail is licensed under the **Apache License, Version 2.0** (`Apache-2.0`). See [`LICENSE`](LICENSE) and [`docs/adr/0009-license-apache-2.md`](docs/adr/0009-license-apache-2.md).
