@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.1.6" date="2026-12-18">
+      <description>
+        <p>Add selectable Window tint presets in Settings → General (Cal Sunset, Neutral, Pacific Mist, Redwood, Golden Hour) with frosted vibrancy across chrome, Mail panes, and Calendar rail/header.</p>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-18">
       <description>
         <p>Unify surface palette and eliminate the background gradient bleed across Mail and Calendar panes, lock Settings Preferences to a consistent fixed size across all tabs, and refine Calendar header and grid styling.</p>

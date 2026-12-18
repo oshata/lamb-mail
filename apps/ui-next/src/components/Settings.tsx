@@ -3,15 +3,19 @@ import { LOCALE_OPTIONS, t, type AppLocale } from "../i18n";
 import { modLabel, type MenuState, type Theme } from "../lib/menus";
 import {
   ACCENT_SWATCHES,
+  BACKDROP_OPTIONS,
   getAccentPref,
+  getBackdropPref,
   getDensityPref,
   getLocalePref,
   getUndoHoldSecs,
   setAccentPref,
+  setBackdropPref,
   setDensityPref,
   setLocalePref,
   setUndoHoldSecs,
   UNDO_HOLD_OPTIONS,
+  type BackdropTint,
   type ListDensity,
 } from "../lib/prefs";
 import { callHost } from "../lib/host";
@@ -151,6 +155,7 @@ export function Settings({
   const [mcpStatus, setMcpStatus] = useState("");
   const [locale, setLocale] = useState<AppLocale>(() => getLocalePref());
   const [accent, setAccent] = useState<string>(() => getAccentPref());
+  const [backdrop, setBackdrop] = useState<BackdropTint>(() => getBackdropPref());
   const [density, setDensity] = useState<ListDensity>(() => getDensityPref());
   const [mboxInput, setMboxInput] = useState("");
   const [tbInput, setTbInput] = useState("");
@@ -288,6 +293,27 @@ export function Settings({
                   <option value="light">Light</option>
                   <option value="dark">Dark</option>
                   <option value="oled">OLED</option>
+                </select>
+              </div>
+
+              <label className="prefs-label" htmlFor="pref-backdrop">
+                Window tint:
+              </label>
+              <div className="prefs-control">
+                <select
+                  id="pref-backdrop"
+                  value={backdrop}
+                  onChange={(e) => {
+                    const v = e.target.value as BackdropTint;
+                    setBackdrop(v);
+                    setBackdropPref(v);
+                  }}
+                >
+                  {BACKDROP_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 

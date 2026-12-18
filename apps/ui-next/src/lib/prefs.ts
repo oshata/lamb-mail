@@ -4,11 +4,21 @@ const UNDO_KEY = "lm-mail:undo-send-secs";
 const ACCENT_KEY = "lm-mail:accent";
 const DENSITY_KEY = "lm-mail:density";
 const LOCALE_KEY = "lm-mail:locale";
+const BACKDROP_KEY = "lm-mail:backdrop";
 
 export const DEFAULT_UNDO_HOLD_SECS = 10;
 export const UNDO_HOLD_OPTIONS = [0, 5, 10, 20, 30] as const;
 
 export type ListDensity = "comfortable" | "compact";
+export type BackdropTint = "sunset" | "neutral" | "ocean" | "forest" | "amber";
+
+export const BACKDROP_OPTIONS: readonly { readonly id: BackdropTint; readonly label: string }[] = [
+  { id: "sunset", label: "Cal Sunset" },
+  { id: "neutral", label: "Neutral" },
+  { id: "ocean", label: "Pacific Mist" },
+  { id: "forest", label: "Redwood" },
+  { id: "amber", label: "Golden Hour" },
+] as const;
 
 export const ACCENT_SWATCHES = [
   { name: "Blue", value: "#3478F6" },
@@ -98,8 +108,32 @@ export function setLocalePref(loc: AppLocale): void {
   setActiveLocale(loc);
 }
 
+export function getBackdropPref(): BackdropTint {
+  try {
+    const v = localStorage.getItem(BACKDROP_KEY);
+    if (v === "sunset" || v === "neutral" || v === "ocean" || v === "forest" || v === "amber") {
+      return v;
+    }
+  } catch {
+    // ignore
+  }
+  return "sunset";
+}
+
+export function setBackdropPref(tint: BackdropTint): void {
+  try {
+    localStorage.setItem(BACKDROP_KEY, tint);
+  } catch {
+    // ignore
+  }
+  if (typeof document !== "undefined") {
+    document.documentElement.dataset.backdrop = tint;
+  }
+}
+
 export function applyAppearancePrefs(): void {
   setAccentPref(getAccentPref());
   setDensityPref(getDensityPref());
+  setBackdropPref(getBackdropPref());
   setActiveLocale(getLocalePref());
 }

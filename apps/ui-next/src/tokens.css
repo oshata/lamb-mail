@@ -4,10 +4,10 @@
 
 :root {
   --bg-window: #F2F2F4;
-  --bg-content: #FFFFFF;
-  --bg-list: #F7F7F9;
-  --bg-sidebar: #EBEBED;
-  --bg-chrome: #EFEFF1;
+  --bg-content: rgba(255, 255, 255, 0.92);
+  --bg-list: rgba(250, 248, 250, 0.88);
+  --bg-sidebar: rgba(242, 238, 242, 0.68);
+  --bg-chrome: rgba(244, 240, 243, 0.78);
   --bg-raised: #FFFFFF;
   --sidebar-blur: blur(30px) saturate(180%);
   --fill-selected: #3478F6;
@@ -34,11 +34,11 @@
 :root[data-theme="dark"], :root:not([data-theme]) {
   color-scheme: dark;
   --bg-window: #242426;
-  --bg-content: #202022;
-  --bg-list: #222224;
-  --bg-sidebar: #262628;
-  --bg-chrome: #2C2C2E;
-  --bg-raised: #2C2C2E;
+  --bg-content: rgba(31, 29, 34, 0.92);
+  --bg-list: rgba(33, 31, 36, 0.88);
+  --bg-sidebar: rgba(38, 35, 40, 0.70);
+  --bg-chrome: rgba(44, 40, 45, 0.78);
+  --bg-raised: #2C2A2F;
   --fill-selected-inactive: #3A3A3C;
   --fill-hover: rgba(255, 255, 255, 0.06);
   --text-primary: #FFFFFF;
@@ -50,10 +50,10 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --bg-window: #F2F2F4;
-  --bg-content: #FFFFFF;
-  --bg-list: #F7F7F9;
-  --bg-sidebar: #EBEBED;
-  --bg-chrome: #EFEFF1;
+  --bg-content: rgba(255, 255, 255, 0.92);
+  --bg-list: rgba(250, 248, 250, 0.88);
+  --bg-sidebar: rgba(242, 238, 242, 0.68);
+  --bg-chrome: rgba(244, 240, 243, 0.78);
   --bg-raised: #FFFFFF;
   --fill-selected-inactive: #D4D4D6;
   --fill-hover: rgba(0, 0, 0, 0.045);
@@ -61,6 +61,22 @@
   --text-secondary: rgba(0, 0, 0, 0.55);
   --text-tertiary: rgba(0, 0, 0, 0.30);
   --separator: rgba(0, 0, 0, 0.10);
+}
+
+:root[data-backdrop="neutral"][data-theme="dark"],
+:root[data-backdrop="neutral"]:not([data-theme]) {
+  --bg-chrome: #2C2C2E;
+  --bg-sidebar: #262628;
+  --bg-list: #222224;
+  --bg-content: #202022;
+  --bg-raised: #2C2C2E;
+}
+:root[data-backdrop="neutral"][data-theme="light"] {
+  --bg-chrome: #EFEFF1;
+  --bg-sidebar: #EBEBED;
+  --bg-list: #F7F7F9;
+  --bg-content: #FFFFFF;
+  --bg-raised: #FFFFFF;
 }
 
 /* OLED: true #000 so the pixel is switched off, #E8E8EA rather than pure white
@@ -90,14 +106,14 @@
    the OLED set, which optimises for switching pixels off rather than for
    legibility, and disagrees about text luminance. */
 @media (prefers-contrast: more) {
-  :root, :root[data-theme="light"] {
-    --bg-sidebar: #FFFFFF; --bg-chrome: #FFFFFF; --bg-list: #FFFFFF; --sidebar-blur: none;
+  :root, :root[data-theme="light"], :root[data-backdrop][data-theme="light"] {
+    --bg-sidebar: #FFFFFF; --bg-chrome: #FFFFFF; --bg-list: #FFFFFF; --bg-content: #FFFFFF; --sidebar-blur: none;
     --fill-selected: #0B47B8; --fill-hover: rgba(0,0,0,.12);
     --text-secondary: #1A1A1A; --text-tertiary: #333333;
     --separator: rgba(0,0,0,.55);
   }
-  :root[data-theme="dark"], :root[data-theme="oled"] {
-    --bg-sidebar: #000000; --bg-chrome: #000000; --bg-list: #000000; --sidebar-blur: none;
+  :root[data-theme="dark"], :root[data-theme="oled"], :root[data-backdrop][data-theme="dark"] {
+    --bg-sidebar: #000000; --bg-chrome: #000000; --bg-list: #000000; --bg-content: #000000; --sidebar-blur: none;
     --fill-selected: #7AB0FF; --fill-hover: rgba(255,255,255,.20);
     --text-primary: #FFFFFF; --text-secondary: #EDEDED; --text-tertiary: #D5D5D5;
     --separator: rgba(255,255,255,.60);
@@ -124,8 +140,33 @@ body {
 }
 svg { display: block; flex: none; }
 
-/* Neutral window backdrop so transparent overlays never leak synthetic colour. */
+/* Soft vibrancy backdrops for frosted Light & Dark chrome (Cal Sunset default). */
 .backdrop {
   position: fixed; inset: 0; z-index: -1;
+  background:
+    radial-gradient(circle at 22% 24%, rgba(140, 168, 245, 0.35) 0%, transparent 48%),
+    radial-gradient(circle at 75% 62%, rgba(224, 152, 206, 0.55) 0%, transparent 50%),
+    linear-gradient(155deg, #ebb8be 0%, #df9eb0 50%, #cc9ed4 100%);
+}
+:root[data-backdrop="neutral"] .backdrop {
   background: var(--bg-window);
 }
+:root[data-backdrop="ocean"] .backdrop {
+  background:
+    radial-gradient(circle at 20% 25%, rgba(120, 198, 232, 0.45) 0%, transparent 50%),
+    radial-gradient(circle at 75% 65%, rgba(116, 152, 235, 0.50) 0%, transparent 52%),
+    linear-gradient(155deg, #9ec5e8 0%, #7da9d9 52%, #8c9fd9 100%);
+}
+:root[data-backdrop="forest"] .backdrop {
+  background:
+    radial-gradient(circle at 22% 28%, rgba(154, 212, 182, 0.42) 0%, transparent 50%),
+    radial-gradient(circle at 74% 62%, rgba(114, 168, 162, 0.48) 0%, transparent 52%),
+    linear-gradient(155deg, #a8cab8 0%, #86ae9e 52%, #7d9aa6 100%);
+}
+:root[data-backdrop="amber"] .backdrop {
+  background:
+    radial-gradient(circle at 24% 26%, rgba(246, 206, 148, 0.48) 0%, transparent 50%),
+    radial-gradient(circle at 76% 64%, rgba(226, 152, 162, 0.48) 0%, transparent 52%),
+    linear-gradient(155deg, #f0c9a2 0%, #e4ab90 52%, #cf98ae 100%);
+}
+:root[data-theme="oled"] .backdrop { display: none; }

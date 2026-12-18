@@ -698,6 +698,7 @@ export const INTERACTION_CASES: readonly Case[] = [
     run: async () => {
       const reading = q(".reading");
       if (!reading || getComputedStyle(reading).backgroundColor === "rgba(0, 0, 0, 0)") return false;
+      const prevBackdrop = document.documentElement.dataset["backdrop"] ?? "sunset";
       const gear = q('.toolbar [aria-label="Settings"]');
       if (!gear) return false;
       try {
@@ -717,6 +718,14 @@ export const INTERACTION_CASES: readonly Case[] = [
           document.documentElement.dataset["theme"] === "dark" &&
           selStyle.backgroundColor === "rgb(255, 255, 255)"
         ) {
+          return false;
+        }
+
+        const backdropSel = q("#pref-backdrop") as HTMLSelectElement | null;
+        if (!backdropSel || backdropSel.options.length < 5) return false;
+        backdropSel.value = "ocean";
+        backdropSel.dispatchEvent(new Event("change", { bubbles: true }));
+        if (!(await until(() => document.documentElement.dataset["backdrop"] === "ocean"))) {
           return false;
         }
 
@@ -755,6 +764,7 @@ export const INTERACTION_CASES: readonly Case[] = [
         const scroll = q("#settings .settings-scroll") as HTMLElement | null;
         return !!scroll && scroll.scrollWidth <= scroll.clientWidth + 2;
       } finally {
+        document.documentElement.dataset["backdrop"] = prevBackdrop;
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         await until(() => q("#settings") === null);
       }

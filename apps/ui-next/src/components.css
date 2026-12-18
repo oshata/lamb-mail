@@ -455,6 +455,7 @@
 .statusbar {
   display: flex; align-items: center; gap: 14px; min-height: 24px; padding-inline: 14px;
   font-size: 0.71875rem; color: var(--text-secondary); background: var(--bg-chrome);
+  backdrop-filter: var(--sidebar-blur); -webkit-backdrop-filter: var(--sidebar-blur);
   border-top: 1px solid var(--separator);
 }
 .statusbar .right { margin-inline-start: auto; }
@@ -1045,7 +1046,7 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-content);
+  background: transparent;
 }
 .shell[data-sidebar="off"] .cal-rail { display: none; }
 .cal-rail {
@@ -1053,6 +1054,8 @@
   flex: none;
   border-inline-end: 1px solid var(--separator);
   background: var(--bg-sidebar);
+  backdrop-filter: var(--sidebar-blur);
+  -webkit-backdrop-filter: var(--sidebar-blur);
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -1170,6 +1173,8 @@
 }
 .cal-header-bar {
   background: var(--bg-chrome);
+  backdrop-filter: var(--sidebar-blur);
+  -webkit-backdrop-filter: var(--sidebar-blur);
   border-bottom: 1px solid var(--separator);
   padding: 10px 14px;
   display: flex;
