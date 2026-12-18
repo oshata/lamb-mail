@@ -83,7 +83,7 @@ lm_source_fingerprint() {
          \( -name '*.rs' -o -name '*.ts' -o -name '*.tsx' -o -name '*.toml' \
             -o -name '*.css' -o -name '*.html' -o -name '*.json' \
             -o -name 'build-appimage.sh' \) \
-         -not -path '*/node_modules/*' -not -path '*/target/*' -print0 2>/dev/null \
+         -not -path '*/node_modules/*' -not -path '*/target/*' -not -path '*/dist/*' -not -path 'crates/lm-app/gen/schemas/*' -print0 2>/dev/null \
       | LC_ALL=C sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1 )
 }
 

@@ -67,8 +67,15 @@ impl ResourceTokenValidator {
         self.tokens.insert(issued.token.clone(), issued);
     }
 
-    pub fn validate(&self, auth_header: Option<&str>, now_utc: i64) -> Result<Vec<String>, AuthError> {
-        let raw = auth_header.map(str::trim).filter(|s| !s.is_empty()).ok_or(AuthError::MissingToken)?;
+    pub fn validate(
+        &self,
+        auth_header: Option<&str>,
+        now_utc: i64,
+    ) -> Result<Vec<String>, AuthError> {
+        let raw = auth_header
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or(AuthError::MissingToken)?;
         let token_str = raw
             .strip_prefix("Bearer ")
             .or_else(|| raw.strip_prefix("bearer "))

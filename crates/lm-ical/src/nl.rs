@@ -232,7 +232,11 @@ pub fn parse_natural_event(input: &str, reference: DateTime) -> Option<ParsedNat
                 rrule = Some("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".into());
                 used[i] = true;
                 used[i + 1] = true;
-                date = Some(next_weekday_on_or_after(ref_date, JiffWeekday::Monday, false));
+                date = Some(next_weekday_on_or_after(
+                    ref_date,
+                    JiffWeekday::Monday,
+                    false,
+                ));
                 break;
             } else if lower[i + 1] == "other" && i + 2 < tokens.len() {
                 if let Some((wd, code)) = parse_weekday_name(&lower[i + 2]) {
@@ -433,7 +437,9 @@ pub fn parse_natural_event(input: &str, reference: DateTime) -> Option<ParsedNat
     let target_date = date.unwrap_or(ref_date);
     let (start, end, all_day) = match start_time {
         None => {
-            let next_day = target_date.checked_add(Span::new().days(1)).unwrap_or(target_date);
+            let next_day = target_date
+                .checked_add(Span::new().days(1))
+                .unwrap_or(target_date);
             (
                 DateTimeValue::AllDay(target_date),
                 DateTimeValue::AllDay(next_day),

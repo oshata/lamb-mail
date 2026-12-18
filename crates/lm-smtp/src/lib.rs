@@ -573,8 +573,14 @@ impl<R: Read, W: Write> Session<R, W> {
 /// What to authenticate with.
 #[derive(Debug, Clone, Copy)]
 pub enum Credential<'a> {
-    Password { user: &'a str, password: &'a str },
-    OAuth { user: &'a str, access_token: &'a str },
+    Password {
+        user: &'a str,
+        password: &'a str,
+    },
+    OAuth {
+        user: &'a str,
+        access_token: &'a str,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -779,9 +785,8 @@ mod tests {
     /// arrived in cleartext and were chosen by whoever is on the wire.
     #[test]
     fn a_server_that_pipelines_before_the_handshake_is_refused_not_drained() {
-        let script = format!(
-            "{GREETING}{EHLO_FULL}220 go ahead\r\n250-injected\r\n250 by an attacker\r\n"
-        );
+        let script =
+            format!("{GREETING}{EHLO_FULL}220 go ahead\r\n250-injected\r\n250 by an attacker\r\n");
         let (mut s, _w) = session(&script);
         let r = negotiate_starttls(&mut s, "mail.example.test", 587);
         match r {
@@ -821,7 +826,11 @@ mod tests {
             "[127.0.0.1]",
         )
         .expect("session after starttls");
-        assert!(w.text().starts_with("EHLO "), "no EHLO was sent: {}", w.text());
+        assert!(
+            w.text().starts_with("EHLO "),
+            "no EHLO was sent: {}",
+            w.text()
+        );
         // ❗ RFC 3207 §4.2: everything learned before the handshake is
         // discarded. The cleartext list above advertised PLAIN, LOGIN and
         // STARTTLS; this one advertises neither PLAIN nor STARTTLS, so a
@@ -866,7 +875,10 @@ mod tests {
         .expect("auth");
         let wire = w.text();
         assert!(wire.contains("AUTH PLAIN "), "{wire}");
-        assert!(!wire.contains("AUTH LOGIN"), "LOGIN was used despite PLAIN: {wire}");
+        assert!(
+            !wire.contains("AUTH LOGIN"),
+            "LOGIN was used despite PLAIN: {wire}"
+        );
         // NUL user NUL password, base64. Decoded by eye rather than by a
         // decoder this crate does not have.
         let expected = lm_sasl::encode(b"\0someone@example.test\0hunter2");
@@ -876,7 +888,8 @@ mod tests {
     #[test]
     fn login_is_used_only_when_plain_is_absent() {
         let only_login = "250-mail.example.test\r\n250 AUTH LOGIN\r\n";
-        let script = format!("{GREETING}{only_login}334 VXNlcm5hbWU6\r\n334 UGFzc3dvcmQ6\r\n235 ok\r\n");
+        let script =
+            format!("{GREETING}{only_login}334 VXNlcm5hbWU6\r\n334 UGFzc3dvcmQ6\r\n235 ok\r\n");
         let (mut s, w) = session(&script);
         s.authenticate(&Credential::Password {
             user: "u",
@@ -901,7 +914,10 @@ mod tests {
             access_token: "ya29.token",
         });
         assert!(matches!(r, Err(Error::NoMechanism(_))), "{r:?}");
-        assert!(!w.text().contains("ya29.token"), "the token reached the wire");
+        assert!(
+            !w.text().contains("ya29.token"),
+            "the token reached the wire"
+        );
     }
 
     /// ⚠⚠ A `334` after XOAUTH2 is a FAILURE carrying a base64 body, and the
@@ -917,7 +933,9 @@ mod tests {
             access_token: "expired",
         });
         match r {
-            Err(Error::Rejected { code, permanent, .. }) => {
+            Err(Error::Rejected {
+                code, permanent, ..
+            }) => {
                 assert_eq!(code, 535);
                 assert!(permanent);
             }
@@ -925,7 +943,11 @@ mod tests {
         }
         // The empty line the protocol requires, between the challenge and the
         // rejection.
-        assert!(w.text().contains("\r\n\r\n"), "no empty line was sent: {:?}", w.text());
+        assert!(
+            w.text().contains("\r\n\r\n"),
+            "no empty line was sent: {:?}",
+            w.text()
+        );
     }
 
     /// ❗ RFC 5321 §4.5.2. Without this a body line beginning with `.` ends the
@@ -941,7 +963,10 @@ mod tests {
         )
         .expect("send");
         let wire = w.text();
-        assert!(wire.contains("\r\n..hidden\r\n"), "the dot was not stuffed: {wire:?}");
+        assert!(
+            wire.contains("\r\n..hidden\r\n"),
+            "the dot was not stuffed: {wire:?}"
+        );
         assert!(wire.ends_with("\r\n.\r\n"), "bad terminator: {wire:?}");
         // ⚠ The CONTROL: an ordinary line must not gain a dot.
         assert!(wire.contains("\r\nfirst\r\n"), "{wire:?}");
@@ -951,9 +976,17 @@ mod tests {
     fn a_body_not_ending_in_crlf_still_terminates_correctly() {
         let script = format!("{GREETING}{EHLO_FULL}250 ok\r\n250 ok\r\n354 go\r\n250 queued\r\n");
         let (mut s, w) = session(&script);
-        s.send("a@example.test", &["b@example.test"], b"no trailing newline")
-            .expect("send");
-        assert!(w.text().ends_with("no trailing newline\r\n.\r\n"), "{:?}", w.text());
+        s.send(
+            "a@example.test",
+            &["b@example.test"],
+            b"no trailing newline",
+        )
+        .expect("send");
+        assert!(
+            w.text().ends_with("no trailing newline\r\n.\r\n"),
+            "{:?}",
+            w.text()
+        );
     }
 
     #[test]
@@ -962,7 +995,11 @@ mod tests {
         let (mut s, w) = session(&script);
         let r = s.send("a@example.test", &["ghost@example.test"], b"x\r\n");
         match r {
-            Err(Error::Rejected { code, permanent, text }) => {
+            Err(Error::Rejected {
+                code,
+                permanent,
+                text,
+            }) => {
                 assert_eq!(code, 550);
                 assert!(permanent);
                 // ⚠ VERBATIM, as 04 §7 requires — the user is shown what the
@@ -971,7 +1008,12 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert!(w.text().contains("MAIL FROM:<a@example.test> BODY=8BITMIME"), "{}", w.text());
+        assert!(
+            w.text()
+                .contains("MAIL FROM:<a@example.test> BODY=8BITMIME"),
+            "{}",
+            w.text()
+        );
     }
 
     #[test]

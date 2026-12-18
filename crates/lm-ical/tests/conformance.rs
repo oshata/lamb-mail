@@ -55,7 +55,11 @@ fn rfc5545_daily_and_weekly_examples() {
 
     // 1. Daily for 10 occurrences
     let d1 = expand_dates(
-        &make_ics("19970902T090000", "FREQ=DAILY;COUNT=10", Some("America/New_York")),
+        &make_ics(
+            "19970902T090000",
+            "FREQ=DAILY;COUNT=10",
+            Some("America/New_York"),
+        ),
         &ny,
         1997,
         1997,
@@ -63,8 +67,16 @@ fn rfc5545_daily_and_weekly_examples() {
     assert_eq!(
         d1,
         vec![
-            "1997-09-02", "1997-09-03", "1997-09-04", "1997-09-05", "1997-09-06",
-            "1997-09-07", "1997-09-08", "1997-09-09", "1997-09-10", "1997-09-11",
+            "1997-09-02",
+            "1997-09-03",
+            "1997-09-04",
+            "1997-09-05",
+            "1997-09-06",
+            "1997-09-07",
+            "1997-09-08",
+            "1997-09-09",
+            "1997-09-10",
+            "1997-09-11",
         ]
     );
 
@@ -84,14 +96,24 @@ fn rfc5545_daily_and_weekly_examples() {
 
     // 3. Every 10 days, 5 occurrences
     let d3 = expand_dates(
-        &make_ics("19970902T090000", "FREQ=DAILY;INTERVAL=10;COUNT=5", Some("America/New_York")),
+        &make_ics(
+            "19970902T090000",
+            "FREQ=DAILY;INTERVAL=10;COUNT=5",
+            Some("America/New_York"),
+        ),
         &ny,
         1997,
         1997,
     );
     assert_eq!(
         d3,
-        vec!["1997-09-02", "1997-09-12", "1997-09-22", "1997-10-02", "1997-10-12"]
+        vec![
+            "1997-09-02",
+            "1997-09-12",
+            "1997-09-22",
+            "1997-10-02",
+            "1997-10-12"
+        ]
     );
 
     // 4. Every day in Jan for 3 years
@@ -110,7 +132,11 @@ fn rfc5545_daily_and_weekly_examples() {
 
     // 5. Weekly for 10 occurrences
     let d5 = expand_dates(
-        &make_ics("19970902T090000", "FREQ=WEEKLY;COUNT=10", Some("America/New_York")),
+        &make_ics(
+            "19970902T090000",
+            "FREQ=WEEKLY;COUNT=10",
+            Some("America/New_York"),
+        ),
         &ny,
         1997,
         1997,
@@ -133,8 +159,14 @@ fn rfc5545_daily_and_weekly_examples() {
     assert_eq!(
         d6,
         vec![
-            "1997-09-02", "1997-09-04", "1997-09-09", "1997-09-11",
-            "1997-09-16", "1997-09-18", "1997-09-23", "1997-09-25",
+            "1997-09-02",
+            "1997-09-04",
+            "1997-09-09",
+            "1997-09-11",
+            "1997-09-16",
+            "1997-09-18",
+            "1997-09-23",
+            "1997-09-25",
         ]
     );
 }
@@ -186,12 +218,22 @@ fn rfc5545_monthly_ordinals_negative_days_and_friday_13th() {
     );
     assert_eq!(
         m1,
-        vec!["1997-09-05", "1997-10-03", "1997-11-07", "1997-12-05", "1998-01-02"]
+        vec![
+            "1997-09-05",
+            "1997-10-03",
+            "1997-11-07",
+            "1997-12-05",
+            "1998-01-02"
+        ]
     );
 
     // Every other month on 1st and last Sunday
     let m2 = expand_dates(
-        &make_ics("19970907T090000Z", "FREQ=MONTHLY;INTERVAL=2;COUNT=6;BYDAY=1SU,-1SU", None),
+        &make_ics(
+            "19970907T090000Z",
+            "FREQ=MONTHLY;INTERVAL=2;COUNT=6;BYDAY=1SU,-1SU",
+            None,
+        ),
         &utc,
         1997,
         1998,
@@ -199,8 +241,12 @@ fn rfc5545_monthly_ordinals_negative_days_and_friday_13th() {
     assert_eq!(
         m2,
         vec![
-            "1997-09-07", "1997-09-28", "1997-11-02", "1997-11-30",
-            "1998-01-04", "1998-01-25",
+            "1997-09-07",
+            "1997-09-28",
+            "1997-11-02",
+            "1997-11-30",
+            "1998-01-04",
+            "1998-01-25",
         ]
     );
 
@@ -218,7 +264,11 @@ fn rfc5545_monthly_ordinals_negative_days_and_friday_13th() {
 
     // Third-to-last day of the month (-3)
     let m4 = expand_dates(
-        &make_ics("19970928T090000Z", "FREQ=MONTHLY;COUNT=6;BYMONTHDAY=-3", None),
+        &make_ics(
+            "19970928T090000Z",
+            "FREQ=MONTHLY;COUNT=6;BYMONTHDAY=-3",
+            None,
+        ),
         &utc,
         1997,
         1998,
@@ -226,21 +276,35 @@ fn rfc5545_monthly_ordinals_negative_days_and_friday_13th() {
     assert_eq!(
         m4,
         vec![
-            "1997-09-28", "1997-10-29", "1997-11-28",
-            "1997-12-29", "1998-01-29", "1998-02-26",
+            "1997-09-28",
+            "1997-10-29",
+            "1997-11-28",
+            "1997-12-29",
+            "1998-01-29",
+            "1998-02-26",
         ]
     );
 
     // 1st and last day (1,-1)
     let m5 = expand_dates(
-        &make_ics("19970930T090000Z", "FREQ=MONTHLY;COUNT=5;BYMONTHDAY=1,-1", None),
+        &make_ics(
+            "19970930T090000Z",
+            "FREQ=MONTHLY;COUNT=5;BYMONTHDAY=1,-1",
+            None,
+        ),
         &utc,
         1997,
         1998,
     );
     assert_eq!(
         m5,
-        vec!["1997-09-30", "1997-10-01", "1997-10-31", "1997-11-01", "1997-11-30"]
+        vec![
+            "1997-09-30",
+            "1997-10-01",
+            "1997-10-31",
+            "1997-11-01",
+            "1997-11-30"
+        ]
     );
 
     // Every 18 months on days 10..15
@@ -257,14 +321,24 @@ fn rfc5545_monthly_ordinals_negative_days_and_friday_13th() {
     assert_eq!(
         m6,
         vec![
-            "1997-09-10", "1997-09-11", "1997-09-12", "1997-09-13",
-            "1997-09-14", "1997-09-15", "1999-03-10", "1999-03-11",
+            "1997-09-10",
+            "1997-09-11",
+            "1997-09-12",
+            "1997-09-13",
+            "1997-09-14",
+            "1997-09-15",
+            "1999-03-10",
+            "1999-03-11",
         ]
     );
 
     // Friday the 13th
     let f13 = expand_dates(
-        &make_ics("19970902T090000Z", "FREQ=MONTHLY;COUNT=4;BYDAY=FR;BYMONTHDAY=13", None),
+        &make_ics(
+            "19970902T090000Z",
+            "FREQ=MONTHLY;COUNT=4;BYDAY=FR;BYMONTHDAY=13",
+            None,
+        ),
         &utc,
         1997,
         2000,
@@ -289,8 +363,12 @@ fn rfc5545_yearly_weekno_yearday_and_bysetpos_examples() {
     assert_eq!(
         y1,
         vec![
-            "1997-06-10", "1997-07-10", "1998-06-10",
-            "1998-07-10", "1999-06-10", "1999-07-10",
+            "1997-06-10",
+            "1997-07-10",
+            "1998-06-10",
+            "1998-07-10",
+            "1999-06-10",
+            "1999-07-10",
         ]
     );
 
@@ -308,8 +386,12 @@ fn rfc5545_yearly_weekno_yearday_and_bysetpos_examples() {
     assert_eq!(
         y2,
         vec![
-            "1997-01-01", "1997-04-10", "1997-07-19",
-            "2000-01-01", "2000-04-09", "2000-07-18",
+            "1997-01-01",
+            "1997-04-10",
+            "1997-07-19",
+            "2000-01-01",
+            "2000-04-09",
+            "2000-07-18",
         ]
     );
 
@@ -324,7 +406,11 @@ fn rfc5545_yearly_weekno_yearday_and_bysetpos_examples() {
 
     // Monday of week number 20
     let y4 = expand_dates(
-        &make_ics("19970512T090000Z", "FREQ=YEARLY;COUNT=3;BYWEEKNO=20;BYDAY=MO", None),
+        &make_ics(
+            "19970512T090000Z",
+            "FREQ=YEARLY;COUNT=3;BYWEEKNO=20;BYDAY=MO",
+            None,
+        ),
         &utc,
         1997,
         2000,
@@ -379,7 +465,11 @@ fn dst_transitions_preserve_wall_clock_and_shift_gap() {
     assert_eq!(win_eastern.iana_name(), Some("America/New_York"));
 
     // Weekly Sunday 10:00 across 2026-03-08 US spring-forward
-    let ics = make_ics("20260301T100000", "FREQ=WEEKLY;COUNT=3", Some("America/New_York"));
+    let ics = make_ics(
+        "20260301T100000",
+        "FREQ=WEEKLY;COUNT=3",
+        Some("America/New_York"),
+    );
     let cal = parse_calendar(&ics).unwrap();
     let occs = expand_event(
         &cal.events[0],
@@ -391,8 +481,14 @@ fn dst_transitions_preserve_wall_clock_and_shift_gap() {
     .unwrap();
     assert_eq!(occs.len(), 3);
     for occ in &occs {
-        let z = Timestamp::from_second(occ.start_utc).unwrap().to_zoned(ny.clone());
-        assert_eq!(z.hour(), 10, "local hour must stay 10 across DST transition");
+        let z = Timestamp::from_second(occ.start_utc)
+            .unwrap()
+            .to_zoned(ny.clone());
+        assert_eq!(
+            z.hour(),
+            10,
+            "local hour must stay 10 across DST transition"
+        );
         assert_eq!(z.minute(), 0);
     }
     // March 1 is EST (-5 -> 15:00Z), March 8 & March 15 are EDT (-4 -> 14:00Z)
@@ -408,7 +504,11 @@ fn dst_transitions_preserve_wall_clock_and_shift_gap() {
     );
 
     // Berlin 2026-03-29 CET->CEST (UTC+1 -> UTC+2) stays 09:00 local
-    let de_ics = make_ics("20260322T090000", "FREQ=WEEKLY;COUNT=2", Some("W. Europe Standard Time"));
+    let de_ics = make_ics(
+        "20260322T090000",
+        "FREQ=WEEKLY;COUNT=2",
+        Some("W. Europe Standard Time"),
+    );
     let de_cal = parse_calendar(&de_ics).unwrap();
     let de_occs = expand_event(
         &de_cal.events[0],
@@ -418,8 +518,14 @@ fn dst_transitions_preserve_wall_clock_and_shift_gap() {
         &berlin,
     )
     .unwrap();
-    assert_eq!(de_occs[0].start_utc, ts_utc(2026, 3, 22, 8, 0, 0).as_second());
-    assert_eq!(de_occs[1].start_utc, ts_utc(2026, 3, 29, 7, 0, 0).as_second());
+    assert_eq!(
+        de_occs[0].start_utc,
+        ts_utc(2026, 3, 22, 8, 0, 0).as_second()
+    );
+    assert_eq!(
+        de_occs[1].start_utc,
+        ts_utc(2026, 3, 29, 7, 0, 0).as_second()
+    );
 }
 
 #[test]
@@ -469,7 +575,10 @@ fn rdate_exdate_recurrence_id_and_thisandfuture() {
     assert_eq!(occs.len(), 4);
     assert_eq!(occs[0].start_utc, ts_utc(2026, 1, 5, 10, 0, 0).as_second());
     assert_eq!(occs[1].start_utc, ts_utc(2026, 1, 14, 15, 0, 0).as_second());
-    assert_eq!(occs[2].start_utc, ts_utc(2026, 1, 19, 11, 30, 0).as_second());
+    assert_eq!(
+        occs[2].start_utc,
+        ts_utc(2026, 1, 19, 11, 30, 0).as_second()
+    );
     assert!(occs[2].is_override);
     assert_eq!(occs[2].summary.as_deref(), Some("Moved Sync"));
     assert_eq!(occs[3].start_utc, ts_utc(2026, 1, 26, 16, 0, 0).as_second());
@@ -506,11 +615,18 @@ fn malformed_and_unbounded_inputs_never_panic_and_cap_cleanly() {
     .unwrap();
     assert_eq!(occs.len(), MAX_INSTANCES);
     for w in occs.windows(2) {
-        assert!(w[0].start_utc < w[1].start_utc, "occurrences must be strictly monotonic");
+        assert!(
+            w[0].start_utc < w[1].start_utc,
+            "occurrences must be strictly monotonic"
+        );
     }
 
     // Feb 30 unsatisfiable rule terminates cleanly with empty set
-    let unsat = make_ics("20260101T090000Z", "FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=30", None);
+    let unsat = make_ics(
+        "20260101T090000Z",
+        "FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=30",
+        None,
+    );
     let cal_unsat = parse_calendar(&unsat).unwrap();
     let empty = expand_event(
         &cal_unsat.events[0],
@@ -542,7 +658,10 @@ fn unknown_x_properties_and_folded_lines_round_trip_losslessly() {
         "END:VCALENDAR\r\n",
     );
     let cal1 = parse_calendar(raw).unwrap();
-    assert_eq!(cal1.events[0].summary.as_deref(), Some("Quarterly review, team"));
+    assert_eq!(
+        cal1.events[0].summary.as_deref(),
+        Some("Quarterly review, team")
+    );
     let serialized = cal1.to_ical();
     let cal2 = parse_calendar(&serialized).unwrap();
     assert_eq!(
@@ -557,7 +676,9 @@ fn unknown_x_properties_and_folded_lines_round_trip_losslessly() {
         Some("geo:37.7749,-122.4194")
     );
     assert_eq!(
-        ev2.raw_component.prop("X-CUSTOM-PROP").map(|p| p.value.as_str()),
+        ev2.raw_component
+            .prop("X-CUSTOM-PROP")
+            .map(|p| p.value.as_str()),
         Some("long value that stays intact across fold and unfold cycle")
     );
 
@@ -592,7 +713,12 @@ fn imip_alignment_and_rsvp_reply_contract() {
         "END:VEVENT\r\nEND:VCALENDAR\r\n"
     );
 
-    let aligned = parse_imip(invite, Some("Alice <alice@company.test>"), Some("dkim=pass")).unwrap();
+    let aligned = parse_imip(
+        invite,
+        Some("Alice <alice@company.test>"),
+        Some("dkim=pass"),
+    )
+    .unwrap();
     assert_eq!(aligned.method, ImipMethod::Request);
     assert!(aligned.organizer_aligned);
     assert!(aligned.alignment_note.is_none());
@@ -616,7 +742,11 @@ fn imip_alignment_and_rsvp_reply_contract() {
     let ev = &reparsed.events[0];
     assert_eq!(ev.uid, "meet-99");
     assert_eq!(ev.sequence, 3, "attendee RSVP must never bump SEQUENCE");
-    assert_eq!(ev.attendees.len(), 1, "RFC 6047 REPLY contains only responding attendee");
+    assert_eq!(
+        ev.attendees.len(),
+        1,
+        "RFC 6047 REPLY contains only responding attendee"
+    );
     assert_eq!(ev.attendees[0].addr, "bob@company.test");
     assert_eq!(ev.attendees[0].partstat.as_deref(), Some("ACCEPTED"));
 }
@@ -636,7 +766,8 @@ fn natural_language_parser_handles_spec_examples_and_rejects_prose() {
         DateTimeValue::Floating(DateTime::new(2026, 8, 13, 13, 0, 0, 0).unwrap())
     );
 
-    let ex2 = parse_natural_event("standup every weekday 9:30-9:45", reference).expect("ex2 parses");
+    let ex2 =
+        parse_natural_event("standup every weekday 9:30-9:45", reference).expect("ex2 parses");
     assert_eq!(ex2.title, "standup");
     assert_eq!(
         ex2.rrule.as_deref(),

@@ -194,7 +194,10 @@ pub fn parse_ical_datetime(
         return Ok(DateTimeValue::AllDay(d));
     }
 
-    let (is_utc, core) = match trimmed.strip_suffix('Z').or_else(|| trimmed.strip_suffix('z')) {
+    let (is_utc, core) = match trimmed
+        .strip_suffix('Z')
+        .or_else(|| trimmed.strip_suffix('z'))
+    {
         Some(rest) => (true, rest),
         None => (false, trimmed),
     };

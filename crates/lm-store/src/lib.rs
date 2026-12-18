@@ -2236,7 +2236,10 @@ mod tests {
             .conn()
             .query_row("SELECT count(*) FROM audit_log", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(existing_audit, 1, "0016 must preserve existing audit_log rows");
+        assert_eq!(
+            existing_audit, 1,
+            "0016 must preserve existing audit_log rows"
+        );
         let auto_count: i64 = s
             .conn()
             .query_row("SELECT count(*) FROM automations", [], |r| r.get(0))

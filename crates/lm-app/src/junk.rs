@@ -109,7 +109,10 @@ fn message_tokens(conn: &Connection, message_id: i64) -> Result<Vec<String>, lm_
     Ok(row.map(|s| tokenize(&s)).unwrap_or_default())
 }
 
-pub fn classify_bayes(conn: &Connection, message_id: i64) -> Result<JunkVerdict, lm_store::StoreError> {
+pub fn classify_bayes(
+    conn: &Connection,
+    message_id: i64,
+) -> Result<JunkVerdict, lm_store::StoreError> {
     let stats = read_stats(conn)?;
     if stats.spam_docs == 0 || stats.ham_docs == 0 {
         return Ok(JunkVerdict::Ham { score: 0.0 });
@@ -123,7 +126,8 @@ pub fn classify_bayes(conn: &Connection, message_id: i64) -> Result<JunkVerdict,
     let ham_total = (stats.ham_docs as f64) + 2.0;
     let mut log_odds = (stats.spam_docs as f64 / stats.ham_docs as f64).ln();
 
-    let mut stmt = conn.prepare("SELECT spam_count, ham_count FROM junk_tokens WHERE token = ?1")?;
+    let mut stmt =
+        conn.prepare("SELECT spam_count, ham_count FROM junk_tokens WHERE token = ?1")?;
     for tok in &tokens {
         let (sc, hc): (i64, i64) = stmt
             .query_row([tok], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -313,9 +317,30 @@ mod tests {
     fn bayes_training_mode_does_not_auto_move_below_200_corrections() {
         let (_d, store, blobs) = seed();
         let conn = store.conn();
-        insert_message(conn, &blobs, 1, "Cheap lottery winner", "claim prize casino", None);
-        insert_message(conn, &blobs, 2, "Project sprint notes", "design review tomorrow", None);
-        insert_message(conn, &blobs, 3, "Lottery winner urgent", "claim casino prize", None);
+        insert_message(
+            conn,
+            &blobs,
+            1,
+            "Cheap lottery winner",
+            "claim prize casino",
+            None,
+        );
+        insert_message(
+            conn,
+            &blobs,
+            2,
+            "Project sprint notes",
+            "design review tomorrow",
+            None,
+        );
+        insert_message(
+            conn,
+            &blobs,
+            3,
+            "Lottery winner urgent",
+            "claim casino prize",
+            None,
+        );
 
         for _ in 0..20 {
             train(conn, &blobs, 1, true).expect("train spam");
@@ -324,7 +349,13 @@ mod tests {
 
         let verdict = classify_bayes(conn, 3).expect("classify");
         assert!(
-            matches!(verdict, JunkVerdict::LocalSpam { training_mode: true, .. }),
+            matches!(
+                verdict,
+                JunkVerdict::LocalSpam {
+                    training_mode: true,
+                    ..
+                }
+            ),
             "training mode must not auto-move mail below 200 corrections: {verdict:?}"
         );
 
@@ -347,9 +378,30 @@ mod tests {
     fn bayes_auto_moves_after_200_corrections_on_spam_tokens() {
         let (_d, store, blobs) = seed();
         let conn = store.conn();
-        insert_message(conn, &blobs, 1, "Cheap lottery winner", "claim prize casino", None);
-        insert_message(conn, &blobs, 2, "Project sprint notes", "design review tomorrow", None);
-        insert_message(conn, &blobs, 3, "Lottery winner urgent", "claim casino prize", None);
+        insert_message(
+            conn,
+            &blobs,
+            1,
+            "Cheap lottery winner",
+            "claim prize casino",
+            None,
+        );
+        insert_message(
+            conn,
+            &blobs,
+            2,
+            "Project sprint notes",
+            "design review tomorrow",
+            None,
+        );
+        insert_message(
+            conn,
+            &blobs,
+            3,
+            "Lottery winner urgent",
+            "claim casino prize",
+            None,
+        );
 
         for _ in 0..100 {
             train(conn, &blobs, 1, true).expect("train spam");

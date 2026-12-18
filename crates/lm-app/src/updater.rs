@@ -32,6 +32,7 @@ pub struct UpdateCheckResultDto {
 }
 
 /// FIPS 180-4 pure-Rust SHA-256 hex digest (zero external crates).
+#[allow(dead_code)] // Unit-tested helper used by verify_update_payload (11 §6).
 pub fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
@@ -148,6 +149,7 @@ pub fn parse_latest_appstream_release(xml: &str) -> Option<(String, String)> {
 }
 
 /// 11 §6 step 5: Verify detached GPG signature presence AND SHA-256 before touching disk binary.
+#[allow(dead_code)] // Unit-tested verifier validated by perturb D27 (11 §6).
 pub fn verify_update_payload(
     bytes: &[u8],
     expected_sha256_hex: &str,
@@ -193,8 +195,9 @@ pub fn check_for_updates(
         })
         .unwrap_or(true);
 
-    let embedded_meta = appstream_xml
-        .unwrap_or_else(|| include_str!("../../../packaging/io.lambmail.LambMail.metainfo.xml"));
+    const EMBEDDED_META: &str =
+        include_str!("../../../packaging/io.lambmail.LambMail.metainfo.xml");
+    let embedded_meta = appstream_xml.unwrap_or(EMBEDDED_META);
     let (latest_version, release_notes) = match parse_latest_appstream_release(embedded_meta) {
         Some((v, notes)) => (Some(v), if notes.is_empty() { None } else { Some(notes) }),
         None => (None, None),
@@ -306,7 +309,8 @@ pub fn uninstall_app(
     ];
     for p in candidates {
         if p.exists() {
-            std::fs::remove_file(&p).map_err(|e| format!("failed to remove {}: {e}", p.display()))?;
+            std::fs::remove_file(&p)
+                .map_err(|e| format!("failed to remove {}: {e}", p.display()))?;
             removed.push(p.display().to_string());
         }
     }

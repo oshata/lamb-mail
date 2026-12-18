@@ -510,10 +510,7 @@ pub fn encode_word(text: &str) -> String {
     // ❗ `=?` is excluded too: a literal `=?` in a plain value would be read
     // BACK as the start of an encoded word, so a value containing it has to be
     // encoded to survive the round trip.
-    let plain_ascii = text
-        .chars()
-        .all(|c| (' '..='~').contains(&c))
-        && !text.contains("=?");
+    let plain_ascii = text.chars().all(|c| (' '..='~').contains(&c)) && !text.contains("=?");
     if plain_ascii {
         return text.to_string();
     }
@@ -3862,7 +3859,11 @@ mod tests {
     fn a_long_value_splits_into_words_that_each_fit_rfc_2047s_limit() {
         let long = "\u{e9}".repeat(200);
         let enc = encode_word(&long);
-        assert!(enc.contains("\r\n "), "a long value must fold: {}", enc.len());
+        assert!(
+            enc.contains("\r\n "),
+            "a long value must fold: {}",
+            enc.len()
+        );
         for word in enc.split("\r\n ") {
             assert!(
                 word.len() <= 75,
@@ -3882,19 +3883,16 @@ mod tests {
         let s = "\u{65e5}".repeat(60);
         let enc = encode_word(&s);
         for word in enc.split("\r\n ") {
-            let payload = word
-                .trim_start_matches("=?UTF-8?Q?")
-                .trim_end_matches("?=");
+            let payload = word.trim_start_matches("=?UTF-8?Q?").trim_end_matches("?=");
             // Every escape is a whole `=XX`; a split character would leave a
             // trailing `=` or `=X`.
             assert!(
-                !payload.ends_with('=') && !payload[payload.len().saturating_sub(2)..].starts_with('='),
+                !payload.ends_with('=')
+                    && !payload[payload.len().saturating_sub(2)..].starts_with('='),
                 "a character looks split: {word:?}"
             );
         }
         let (back, _) = decode_words(unfold(&enc).as_bytes());
         assert_eq!(back, s);
     }
-
-
 }

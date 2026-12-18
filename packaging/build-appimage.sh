@@ -62,6 +62,7 @@ case "$ARCH" in
     TARGET="${TARGET:-x86_64-unknown-linux-gnu}"
     ;;
 esac
+MULTIARCH="${ARCH}-linux-gnu"
 VERSION="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$ROOT/Cargo.toml" | head -n1)"
 VERSION="${VERSION:-0.0.1}"
 
@@ -181,7 +182,7 @@ copy_deps "$BIN"
 say "Bundling WebKitGTK helper processes"
 # Without these the webview never starts. AppRun points WEBKIT_EXEC_PATH here.
 WK_LIBEXEC=""
-for cand in /usr/libexec/webkit2gtk-4.1 /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1; do
+for cand in /usr/libexec/webkit2gtk-4.1 "/usr/lib/${MULTIARCH}/webkit2gtk-4.1"; do
   [ -d "$cand" ] && WK_LIBEXEC="$cand" && break
 done
 [ -n "$WK_LIBEXEC" ] || { echo "webkit2gtk-4.1 libexec not found" >&2; exit 1; }
@@ -211,7 +212,7 @@ for helper in "$APPDIR/usr/libexec/webkit2gtk-4.1"/*; do
   [ -f "$helper" ] && [ -x "$helper" ] && copy_deps "$helper"
 done
 # WebKit resources (injected bundle, gresources) live alongside.
-for res in /usr/share/webkitgtk-4.1 /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/injected-bundle; do
+for res in /usr/share/webkitgtk-4.1 "/usr/lib/${MULTIARCH}/webkit2gtk-4.1/injected-bundle"; do
   [ -e "$res" ] && cp -a "$res" "$APPDIR/usr/share/" 2>/dev/null || true
 done
 
@@ -258,11 +259,12 @@ say "Relocating WebKitGTK helper-process path"
 # building WebKitGTK ourselves with a $ORIGIN-relative libexec dir.
 WK_LIB="$APPDIR/usr/lib/libwebkit2gtk-4.1.so.0"
 if [ -f "$WK_LIB" ]; then
-  python3 - "$WK_LIB" <<'PY'
+  python3 - "$WK_LIB" "$MULTIARCH" <<'PY'
 import sys
 from pathlib import Path
 
 p = Path(sys.argv[1])
+multiarch = sys.argv[2]
 data = bytearray(p.read_bytes())
 
 def patch(old: str, new: str) -> int:
@@ -277,9 +279,9 @@ def patch(old: str, new: str) -> int:
     return count
 
 # Longest first: the injected-bundle path contains the libexec path.
-n1 = patch("/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/injected-bundle/",
+n1 = patch(f"/usr/lib/{multiarch}/webkit2gtk-4.1/injected-bundle/",
            "usr/libexec/webkit2gtk-4.1/injected-bundle/")
-n2 = patch("/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1",
+n2 = patch(f"/usr/lib/{multiarch}/webkit2gtk-4.1",
            "usr/libexec/webkit2gtk-4.1")
 if n1 == 0 and n2 == 0:
     raise SystemExit("no WebKit libexec path found to patch — has the build layout changed?")

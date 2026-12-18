@@ -109,18 +109,12 @@ pub fn failed(account_id: i64, detail: String, now: i64) -> bool {
 /// while it renders, and a watcher must not wait on the sidebar to report a
 /// failure.
 pub fn snapshot() -> BTreeMap<i64, Health> {
-    table()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    table().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 #[cfg(test)]
 pub fn reset_for_test() {
-    table()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    table().lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 #[cfg(test)]
@@ -143,7 +137,7 @@ mod tests {
         // ⚠⚠ "We have not looked" must not light an indicator. Reporting broken
         // here would make every account broken for the first second of every
         // launch, which teaches the user to ignore it.
-        assert!(snapshot().get(&1).is_none());
+        assert!(!snapshot().contains_key(&1));
     }
 
     #[test]
@@ -194,7 +188,10 @@ mod tests {
         let h = s.get(&1).expect("still tracked");
         assert_eq!(h.failures, 0);
         assert!(!h.is_broken(), "a reconnect must clear it");
-        assert_eq!(h.detail, None, "a stale reason beside a working watcher is a lie");
+        assert_eq!(
+            h.detail, None,
+            "a stale reason beside a working watcher is a lie"
+        );
         assert_eq!(h.since, None);
     }
 
@@ -207,7 +204,10 @@ mod tests {
     fn the_failure_that_crosses_the_threshold_is_the_only_one_that_notifies() {
         let _g = locked();
         assert!(!failed(1, "a".into(), 100), "one failure is not yet broken");
-        assert!(failed(1, "b".into(), 130), "the second crosses BROKEN_AFTER");
+        assert!(
+            failed(1, "b".into(), 130),
+            "the second crosses BROKEN_AFTER"
+        );
         assert!(
             !failed(1, "c".into(), 160),
             "already broken — a re-notify per retry is a poll wearing an event's clothes"

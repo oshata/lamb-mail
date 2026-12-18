@@ -213,7 +213,10 @@ mod tests {
 
         mark_remote_synced(conn, id, NOW + 30).expect("mark synced");
         assert_eq!(
-            get(conn, id).expect("get").expect("present").remote_synced_at,
+            get(conn, id)
+                .expect("get")
+                .expect("present")
+                .remote_synced_at,
             Some(NOW + 30)
         );
 

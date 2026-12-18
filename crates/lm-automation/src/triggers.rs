@@ -23,9 +23,7 @@ fn parse_cron_field(field: &str, min: u32, max: u32) -> Result<BTreeSet<u32>, St
             return Err("empty cron field".into());
         }
         let (range_part, step) = if let Some((l, r)) = part.split_once('/') {
-            let st: u32 = r
-                .parse()
-                .map_err(|_| format!("invalid cron step `{r}`"))?;
+            let st: u32 = r.parse().map_err(|_| format!("invalid cron step `{r}`"))?;
             if st == 0 {
                 return Err("cron step cannot be zero".into());
             }
@@ -37,8 +35,12 @@ fn parse_cron_field(field: &str, min: u32, max: u32) -> Result<BTreeSet<u32>, St
         let (start, end) = if range_part == "*" {
             (min, max)
         } else if let Some((a, b)) = range_part.split_once('-') {
-            let s: u32 = a.parse().map_err(|_| format!("invalid cron range start `{a}`"))?;
-            let e: u32 = b.parse().map_err(|_| format!("invalid cron range end `{b}`"))?;
+            let s: u32 = a
+                .parse()
+                .map_err(|_| format!("invalid cron range start `{a}`"))?;
+            let e: u32 = b
+                .parse()
+                .map_err(|_| format!("invalid cron range end `{b}`"))?;
             if s > e || s < min || e > max {
                 return Err(format!("cron range out of bounds `{range_part}`"));
             }
@@ -116,12 +118,20 @@ pub struct MailBatcher {
 }
 
 impl MailBatcher {
-    pub fn push(&mut self, automation_id: i64, message_id: i64, now_secs: i64) -> Option<PendingMailBatch> {
-        let entry = self.batches.entry(automation_id).or_insert_with(|| PendingMailBatch {
-            automation_id,
-            message_ids: Vec::new(),
-            first_seen_at: now_secs,
-        });
+    pub fn push(
+        &mut self,
+        automation_id: i64,
+        message_id: i64,
+        now_secs: i64,
+    ) -> Option<PendingMailBatch> {
+        let entry = self
+            .batches
+            .entry(automation_id)
+            .or_insert_with(|| PendingMailBatch {
+                automation_id,
+                message_ids: Vec::new(),
+                first_seen_at: now_secs,
+            });
         if !entry.message_ids.contains(&message_id) {
             entry.message_ids.push(message_id);
         }

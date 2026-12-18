@@ -323,7 +323,11 @@ mod tests {
         crate::watch_health::reset_for_test();
         crate::watch_health::failed(1, "transient".into(), 100);
 
-        let a = load(c).expect("load").into_iter().find(|a| a.id == 1).expect("acct");
+        let a = load(c)
+            .expect("load")
+            .into_iter()
+            .find(|a| a.id == 1)
+            .expect("acct");
         assert!(!a.push_broken);
         assert_eq!(a.push_detail, None, "no detail while not broken");
     }
@@ -338,7 +342,11 @@ mod tests {
         seed(c, 7, "g@e.test", 1);
         crate::watch_health::reset_for_test();
 
-        let a = load(c).expect("load").into_iter().find(|a| a.id == 7).expect("acct");
+        let a = load(c)
+            .expect("load")
+            .into_iter()
+            .find(|a| a.id == 7)
+            .expect("acct");
         assert!(!a.push_broken);
         assert_eq!(a.push_since, None);
     }

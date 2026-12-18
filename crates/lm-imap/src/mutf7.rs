@@ -499,7 +499,10 @@ mod tests {
         // round-trip test alone would not catch it.
         let s = encode("\u{ffff}");
         assert!(s.contains(','), "index 63 must emit a comma: {s:?}");
-        assert!(!s.contains('/'), "'/' is not in the modified alphabet: {s:?}");
+        assert!(
+            !s.contains('/'),
+            "'/' is not in the modified alphabet: {s:?}"
+        );
         assert_eq!(decode(s.as_bytes()).unwrap(), "\u{ffff}");
     }
 
@@ -517,7 +520,10 @@ mod tests {
         // ⚠ Without the flush, "é1" would encode the '1' into the same run and
         // change what it means.
         let s = encode("\u{e9}1");
-        assert!(s.ends_with("-1"), "the run must close before the '1': {s:?}");
+        assert!(
+            s.ends_with("-1"),
+            "the run must close before the '1': {s:?}"
+        );
         assert_eq!(decode(s.as_bytes()).unwrap(), "\u{e9}1");
     }
 
@@ -551,8 +557,10 @@ mod tests {
         // ⚠ RFC 3501's unshifted range is PRINTABLE ASCII. A tab sent literally
         // inside a quoted string is not a name a conforming server accepts.
         let s = encode("a\tb");
-        assert!(!s.contains('\t'), "the tab must not survive literally: {s:?}");
+        assert!(
+            !s.contains('\t'),
+            "the tab must not survive literally: {s:?}"
+        );
         assert_eq!(decode(s.as_bytes()).unwrap(), "a\tb");
     }
-
 }

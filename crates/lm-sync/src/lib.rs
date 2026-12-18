@@ -289,6 +289,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 /// - **Incremental, interrupted:** the messages were committed and `uid_next`
 ///   was not, so the engine's retry re-fetched them and stored them again.
 ///   Measured: `status=Incremental stored=[5,6,7,8] before=4 after=8`.
+///
 /// ❗ So the defect was **atomicity, not idempotence**, and it is fixed in
 /// [`driver::apply_pass`], which now runs the whole pass in one transaction. An
 /// upsert would have hidden a half-applied pass rather than preventing one.

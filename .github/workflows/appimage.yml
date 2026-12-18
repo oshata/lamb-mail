@@ -1,19 +1,16 @@
 name: AppImage
 
 # Builds the AppImage on the glibc 2.35 baseline and launch-tests it across the
-# full support matrix (docs/11-packaging-appimage.md §9). This is the CI form of
-# the M0 spike — the local runner in packaging/test-matrix.sh can only reach
-# Ubuntu images in some environments.
+# full support matrix (docs/11-packaging-appimage.md §9).
 
-# `push` is limited to main deliberately. A feature branch with an open PR
-# matches both `push` and `pull_request`, which ran this whole workflow twice
-# per commit — 22 jobs for 11 jobs of work. On a private repo that is enough to
-# exhaust the concurrent-job allowance, and the second set of matrix jobs then
-# fails in ~3s with no runner assigned and an empty log, which looks exactly
-# like a broken test and is not one.
+# `push` is limited to main and v* tags deliberately. A feature branch with an
+# open PR matches both `push` and `pull_request`, which would run this whole
+# workflow twice per commit.
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
   pull_request:
   workflow_dispatch:
 
@@ -53,18 +50,21 @@ jobs:
       - name: Build AppImage
         run: |
           # GITHUB_ACTIONS is forwarded so the build's self-guard can tell a CI
-          # runner from a developer machine. A runner is a fresh VM with no other
-          # session on it, so there is no shared target/ to protect and no host
-          # lock to hold — the guard exempts it deliberately rather than by
-          # accident. See packaging/build-appimage.sh.
+          # runner from a developer machine.
+          mkdir -p ~/.cargo/registry ~/.cargo/git
           docker run --rm -v "$PWD:/work" -w /work \
+            -v "$HOME/.cargo/registry:/root/.cargo/registry" \
+            -v "$HOME/.cargo/git:/root/.cargo/git" \
             -e GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             lm-mail/build-base:22.04 bash packaging/build-appimage.sh
+          sudo chown -R "$(id -u):$(id -g)" \
+            ~/.cargo target dist apps/ui-next/node_modules apps/ui-next/dist crates/lm-app/gen \
+            2>/dev/null || true
 
       - name: Check size budget
         run: |
           # NFR-9: <=120 MB compressed, excluding model weights.
-          bytes=$(stat -c%s dist/Lm-mail-*.AppImage)
+          bytes=$(stat -c%s dist/Lamb-Mail-*.AppImage)
           mb=$((bytes / 1024 / 1024))
           echo "AppImage size: ${mb} MB"
           if [ "$mb" -gt 120 ]; then
@@ -73,9 +73,10 @@ jobs:
           fi
           echo "size_mb=$mb" >> "$GITHUB_ENV"
 
-      - name: Validate legal, desktop entry, and AppStream metadata
+      - name: Validate legal, desktop metadata, and tripwires
         run: |
           bash packaging/check-legal.sh
+          bash packaging/tripwires.sh
           docker run --rm -v "$PWD:/work" -w /work lm-mail/build-base:22.04 bash -c '
             desktop-file-validate packaging/lm-mail.desktop'
 
@@ -86,6 +87,8 @@ jobs:
             dist/*.AppImage
             dist/*.zsync
             dist/SHA256SUMS*
+            dist/.provenance
+          include-hidden-files: true
           retention-days: 14
 
   build-aarch64:
@@ -93,15 +96,49 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-aarch64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-aarch64-
+
       - name: Vendor aarch64 tools
         run: ARCH=aarch64 bash packaging/fetch-tools.sh
+
       - name: Build aarch64 base image & package
         run: |
           : > packaging/ca-bundle.crt
-          docker build -f packaging/Dockerfile.build-base -t lm-mail/build-base:22.04 packaging/
+          docker build \
+            --build-arg NODE_ARCH=arm64 \
+            --build-arg APPIMAGE_ARCH=aarch64 \
+            -f packaging/Dockerfile.build-base \
+            -t lm-mail/build-base:22.04 \
+            packaging/
+          mkdir -p ~/.cargo/registry ~/.cargo/git
           docker run --rm -v "$PWD:/work" -w /work \
+            -v "$HOME/.cargo/registry:/root/.cargo/registry" \
+            -v "$HOME/.cargo/git:/root/.cargo/git" \
             -e GITHUB_ACTIONS="$GITHUB_ACTIONS" -e ARCH=aarch64 \
             lm-mail/build-base:22.04 bash packaging/build-appimage.sh
+          sudo chown -R "$(id -u):$(id -g)" \
+            ~/.cargo target dist apps/ui-next/node_modules apps/ui-next/dist crates/lm-app/gen \
+            2>/dev/null || true
+
+      - name: Check size budget
+        run: |
+          bytes=$(stat -c%s dist/Lamb-Mail-*.AppImage)
+          mb=$((bytes / 1024 / 1024))
+          echo "AppImage (aarch64) size: ${mb} MB"
+          if [ "$mb" -gt 120 ]; then
+            echo "::error::aarch64 AppImage is ${mb} MB, over the 120 MB budget (NFR-9)"
+            exit 1
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: appimage-aarch64
@@ -109,6 +146,8 @@ jobs:
             dist/*.AppImage
             dist/*.zsync
             dist/SHA256SUMS*
+            dist/.provenance
+          include-hidden-files: true
           retention-days: 14
 
   matrix:
@@ -119,14 +158,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: "ubuntu:22.04",          pm: apt }
-          - { image: "ubuntu:24.04",          pm: apt }
-          - { image: "debian:12",             pm: apt }
-          - { image: "debian:13",             pm: apt }
-          - { image: "fedora:41",             pm: dnf }
-          - { image: "fedora:42",             pm: dnf }
-          - { image: "archlinux:latest",      pm: pacman }
-          - { image: "opensuse/tumbleweed",   pm: zypper }
+          - { image: "ubuntu:22.04",            pm: apt }
+          - { image: "ubuntu:24.04",            pm: apt }
+          - { image: "debian:12",               pm: apt }
+          - { image: "debian:13",               pm: apt }
+          - { image: "fedora:41",               pm: dnf }
+          - { image: "fedora:42",               pm: dnf }
+          - { image: "archlinux:latest",        pm: pacman }
+          - { image: "opensuse/tumbleweed",     pm: zypper }
           - { image: "linuxmintd/mint22-amd64", pm: apt }
     steps:
       - uses: actions/checkout@v4
@@ -155,29 +194,52 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-lint-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-lint-${{ runner.os }}-
+
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.90.0"
           components: rustfmt, clippy
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/ui-next/package-lock.json
+
+      - name: Build frontend
+        working-directory: apps/ui-next
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
       - name: Install system deps
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libicu-dev
+
+      - name: Verify command registry and legal checks
+        run: |
+          bash packaging/command-registry.sh
+          bash packaging/check-legal.sh
+
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      # The unit tests were enforced nowhere until this line existed: fmt,
-      # clippy and cargo-deny all ran, and `cargo test` did not. Among the
-      # things that were therefore ungated is the assertion that nothing in the
-      # tree calls set_current_dir — the invariant WebKitGTK's relocated helper
-      # path depends on (spike Finding 3), which fails silently at runtime and
-      # only when the webview next spawns a helper.
-      - run: cargo test --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
       # Installed from the release tarball rather than via cargo-deny-action, so
-      # the version is pinned here and visible. The action's bundled 0.18.x
-      # cannot parse the current RustSec database at all — it aborts with
-      # "unsupported CVSS version: 4.0" on the first CVSS 4.0 advisory, which
-      # surfaces as an opaque `advisories FAILED` unrelated to our dependencies.
+      # the version is pinned here and visible.
       - name: Install cargo-deny
         env:
           CARGO_DENY_VERSION: "0.20.2"
@@ -188,3 +250,35 @@ jobs:
           cargo-deny --version
 
       - run: cargo deny check
+
+  release:
+    name: Publish GitHub Release
+    needs: [build, build-aarch64, matrix, lint]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage-x86_64
+          path: release-assets
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage-aarch64
+          path: release-assets
+
+      - name: Generate combined checksums
+        working-directory: release-assets
+        run: sha256sum Lamb-Mail-*.AppImage > SHA256SUMS
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            release-assets/Lamb-Mail-*.AppImage \
+            release-assets/Lamb-Mail-*.AppImage.zsync \
+            release-assets/SHA256SUMS

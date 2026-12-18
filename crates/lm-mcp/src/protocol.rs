@@ -2,12 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// Supported MCP protocol revisions in descending preference order (08 §1).
-pub const SUPPORTED_VERSIONS: &[&str] = &[
-    "2025-11-25",
-    "2025-06-18",
-    "2025-03-26",
-    "2024-11-05",
-];
+pub const SUPPORTED_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub const LATEST_VERSION: &str = "2025-11-25";
 

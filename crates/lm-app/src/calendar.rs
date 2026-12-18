@@ -182,7 +182,11 @@ pub fn set_calendar_visible(
     Ok(())
 }
 
-fn dt_value_from_utc(unix: i64, is_all_day: bool, tzid: Option<&str>) -> Result<DateTimeValue, String> {
+fn dt_value_from_utc(
+    unix: i64,
+    is_all_day: bool,
+    tzid: Option<&str>,
+) -> Result<DateTimeValue, String> {
     let ts = Timestamp::from_second(unix).map_err(|e| format!("invalid timestamp: {e}"))?;
     if is_all_day {
         let tz = tzid.and_then(resolve_tz).unwrap_or(TimeZone::UTC);
@@ -214,6 +218,7 @@ fn make_dt_prop(name: &str, val: &DateTimeValue) -> Property {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_component_properties(
     raw_ical: &str,
     summary: &str,
@@ -230,7 +235,14 @@ fn update_component_properties(
     vevent.properties.retain(|p| {
         !matches!(
             p.name.to_ascii_uppercase().as_str(),
-            "DTSTAMP" | "DTSTART" | "DTEND" | "DURATION" | "SUMMARY" | "LOCATION" | "DESCRIPTION" | "RRULE"
+            "DTSTAMP"
+                | "DTSTART"
+                | "DTEND"
+                | "DURATION"
+                | "SUMMARY"
+                | "LOCATION"
+                | "DESCRIPTION"
+                | "RRULE"
         )
     });
     vevent
@@ -280,12 +292,18 @@ fn cache_initial_occurrences(
     };
     let w_start = Timestamp::from_second(window_start_utc).map_err(|e| e.to_string())?;
     let w_end = Timestamp::from_second(window_end_utc).map_err(|e| e.to_string())?;
-    let occs = expand_event(master, &[], w_start, w_end, &TimeZone::UTC).map_err(|e| e.to_string())?;
+    let occs =
+        expand_event(master, &[], w_start, w_end, &TimeZone::UTC).map_err(|e| e.to_string())?;
     for o in occs {
         conn.execute(
             "INSERT OR REPLACE INTO occurrences (event_id, start_utc, end_utc, is_override)
              VALUES (?1, ?2, ?3, ?4)",
-            params![event_id, o.start_utc, o.end_utc, if o.is_override { 1i64 } else { 0i64 }],
+            params![
+                event_id,
+                o.start_utc,
+                o.end_utc,
+                if o.is_override { 1i64 } else { 0i64 }
+            ],
         )
         .map_err(|e| e.to_string())?;
     }
@@ -560,15 +578,13 @@ fn expand_birthday_occurrences(
                     continue;
                 }
             }
-            let date = Date::new(yr, month, day)
-                .ok()
-                .or_else(|| {
-                    if month == 2 && day == 29 {
-                        Date::new(yr, 2, 28).ok()
-                    } else {
-                        None
-                    }
-                });
+            let date = Date::new(yr, month, day).ok().or_else(|| {
+                if month == 2 && day == 29 {
+                    Date::new(yr, 2, 28).ok()
+                } else {
+                    None
+                }
+            });
             let Some(d) = date else {
                 continue;
             };
@@ -724,9 +740,8 @@ pub fn list_occurrences(
         };
 
         // Check if cached occurrences are already materialized for simple single/pre-cached events.
-        let is_simple_non_recurring = master_row.rrule.is_none()
-            && master_row.rdate.is_none()
-            && override_rows.is_empty();
+        let is_simple_non_recurring =
+            master_row.rrule.is_none() && master_row.rdate.is_none() && override_rows.is_empty();
         if is_simple_non_recurring {
             let cached = cached_stmt
                 .query_map(params![master_row.id, start_utc, end_utc], |r| {
@@ -839,9 +854,12 @@ pub fn list_occurrences(
 
     // Derived Birthday calendar (05 §9)
     let cals = list_calendars(conn).map_err(|e| e.to_string())?;
-    for cal in cals.into_iter().filter(|c| c.visible && c.kind == "birthdays") {
-        let mut bdays =
-            expand_birthday_occurrences(conn, &cal, start_utc, end_utc).map_err(|e| e.to_string())?;
+    for cal in cals
+        .into_iter()
+        .filter(|c| c.visible && c.kind == "birthdays")
+    {
+        let mut bdays = expand_birthday_occurrences(conn, &cal, start_utc, end_utc)
+            .map_err(|e| e.to_string())?;
         out.append(&mut bdays);
     }
 
@@ -860,9 +878,7 @@ pub fn parse_natural_event_preview(
     now_utc: i64,
     tz_name: Option<&str>,
 ) -> Option<ParsedEventPreview> {
-    let tz = tz_name
-        .and_then(resolve_tz)
-        .unwrap_or(TimeZone::UTC);
+    let tz = tz_name.and_then(resolve_tz).unwrap_or(TimeZone::UTC);
     let ts = Timestamp::from_second(now_utc).ok()?;
     let ref_dt = ts.to_zoned(tz.clone()).datetime();
     let mut parsed = parse_natural_event(text, ref_dt)?;
@@ -909,7 +925,11 @@ pub fn parse_natural_event_preview(
         }
     }
     if !unresolved_names.is_empty() {
-        parsed.title = format!("{} with {}", parsed.title.trim(), unresolved_names.join(", "));
+        parsed.title = format!(
+            "{} with {}",
+            parsed.title.trim(),
+            unresolved_names.join(", ")
+        );
     }
 
     Some(ParsedEventPreview {
@@ -925,12 +945,15 @@ pub fn parse_natural_event_preview(
     })
 }
 
+type ImipRawPayload = (String, Option<String>, Option<String>, i64);
+type ImipRawRow = (i64, Option<String>, Option<String>, Option<String>);
+
 fn load_message_imip_raw(
     conn: &Connection,
     blobs: &lm_blob::Blobs,
     message_id: i64,
-) -> Result<Option<(String, Option<String>, Option<String>, i64)>, String> {
-    let row: Option<(i64, Option<String>, Option<String>, Option<String>)> = conn
+) -> Result<Option<ImipRawPayload>, String> {
+    let row: Option<ImipRawRow> = conn
         .query_row(
             "SELECT m.account_id, m.sender_addr, m.raw_blob,
                     (SELECT p.blob_hash
@@ -1010,14 +1033,23 @@ pub fn message_imip(
         .optional()
         .map_err(|e| e.to_string())?;
 
-    let (existing_event_id, update_diff, current_partstat) = if let Some((eid, prev_seq, prev_start, prev_sum)) = existing {
+    let (existing_event_id, update_diff, current_partstat) = if let Some((
+        eid,
+        prev_seq,
+        prev_start,
+        prev_sum,
+    )) = existing
+    {
         let diff = if inv.event.sequence > prev_seq {
             if prev_start != start_utc {
                 Some("Updated time in newer invitation".to_string())
             } else if prev_sum.as_deref() != inv.event.summary.as_deref() {
                 Some("Updated title in newer invitation".to_string())
             } else {
-                Some(format!("Updated revision (sequence {})", inv.event.sequence))
+                Some(format!(
+                    "Updated revision (sequence {})",
+                    inv.event.sequence
+                ))
             }
         } else {
             None
@@ -1041,7 +1073,10 @@ pub fn message_imip(
         method: method_label(&inv.method),
         uid: inv.event.uid,
         sequence: inv.event.sequence,
-        summary: inv.event.summary.unwrap_or_else(|| "Calendar Invitation".into()),
+        summary: inv
+            .event
+            .summary
+            .unwrap_or_else(|| "Calendar Invitation".into()),
         location: inv.event.location,
         description: inv.event.description,
         start_utc,
@@ -1074,7 +1109,9 @@ fn build_imip_reply_rfc5322(
     let subject = format!("{verb}: {summary}");
     let boundary = format!(
         "----=_lm_imip_{now_utc}_{}",
-        lm_blob::hash(ics_reply.as_bytes()).get(..12).unwrap_or("rsvp")
+        lm_blob::hash(ics_reply.as_bytes())
+            .get(..12)
+            .unwrap_or("rsvp")
     );
     let nonce = lm_blob::hash(ics_reply.as_bytes());
     let plain = format!("{verb}: {summary}\r\n");
@@ -1094,7 +1131,9 @@ fn build_imip_reply_rfc5322(
         "Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n"
     ));
     msg.push_str(&format!("--{boundary}\r\n"));
-    msg.push_str("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n");
+    msg.push_str(
+        "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n",
+    );
     msg.push_str(&plain);
     msg.push_str("\r\n");
     msg.push_str(&format!("--{boundary}\r\n"));
@@ -1164,7 +1203,11 @@ pub fn respond_imip(
                 start_utc,
                 end_utc,
                 inv.event.start.tzid(),
-                if inv.event.start.is_all_day() { 1i64 } else { 0i64 },
+                if inv.event.start.is_all_day() {
+                    1i64
+                } else {
+                    0i64
+                },
                 &inv.event.rrule,
                 &raw_ical,
                 now_utc
@@ -1192,7 +1235,11 @@ pub fn respond_imip(
                 start_utc,
                 end_utc,
                 inv.event.start.tzid(),
-                if inv.event.start.is_all_day() { 1i64 } else { 0i64 },
+                if inv.event.start.is_all_day() {
+                    1i64
+                } else {
+                    0i64
+                },
                 &inv.event.rrule,
                 &raw_ical,
                 now_utc,
@@ -1274,11 +1321,19 @@ mod tests {
         let cal_id = ensure_default_calendars(conn).unwrap();
         let cals = list_calendars(conn).unwrap();
         assert_eq!(cals.len(), 2);
-        assert!(cals.iter().any(|c| c.uuid == PERSONAL_CAL_UUID && !c.read_only));
-        assert!(cals.iter().any(|c| c.uuid == BIRTHDAYS_CAL_UUID && c.read_only));
+        assert!(cals
+            .iter()
+            .any(|c| c.uuid == PERSONAL_CAL_UUID && !c.read_only));
+        assert!(cals
+            .iter()
+            .any(|c| c.uuid == BIRTHDAYS_CAL_UUID && c.read_only));
 
         // Refuses write to Birthdays read-only calendar
-        let bday_id = cals.iter().find(|c| c.uuid == BIRTHDAYS_CAL_UUID).unwrap().id;
+        let bday_id = cals
+            .iter()
+            .find(|c| c.uuid == BIRTHDAYS_CAL_UUID)
+            .unwrap()
+            .id;
         let ro_err = save_event(
             conn,
             EventInput {
@@ -1320,11 +1375,16 @@ mod tests {
 
         // Inject X-CUSTOM-PROP in stored raw_ical, then update start_utc
         let raw: String = conn
-            .query_row("SELECT raw_ical FROM events WHERE id = ?1", [eid], |r| r.get(0))
+            .query_row("SELECT raw_ical FROM events WHERE id = ?1", [eid], |r| {
+                r.get(0)
+            })
             .unwrap();
         let with_x = raw.replace("END:VEVENT", "X-CUSTOM-PROP:preserve-me\r\nEND:VEVENT");
-        conn.execute("UPDATE events SET raw_ical = ?2 WHERE id = ?1", params![eid, with_x])
-            .unwrap();
+        conn.execute(
+            "UPDATE events SET raw_ical = ?2 WHERE id = ?1",
+            params![eid, with_x],
+        )
+        .unwrap();
 
         let new_start = t0 + 7200;
         save_event(
@@ -1346,7 +1406,9 @@ mod tests {
         .unwrap();
 
         let raw_after: String = conn
-            .query_row("SELECT raw_ical FROM events WHERE id = ?1", [eid], |r| r.get(0))
+            .query_row("SELECT raw_ical FROM events WHERE id = ?1", [eid], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert!(raw_after.contains("X-CUSTOM-PROP:preserve-me"));
 
@@ -1359,7 +1421,9 @@ mod tests {
         assert_eq!(occs[0].summary, "Design Review Updated");
 
         delete_event(conn, eid).unwrap();
-        assert!(list_occurrences(conn, t0 - 100, new_start + 7200).unwrap().is_empty());
+        assert!(list_occurrences(conn, t0 - 100, new_start + 7200)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -1459,7 +1523,9 @@ mod tests {
         )
         .unwrap();
 
-        let card = message_imip(conn, &blobs, 10).unwrap().expect("imip present");
+        let card = message_imip(conn, &blobs, 10)
+            .unwrap()
+            .expect("imip present");
         assert!(
             !card.organizer_aligned,
             "spoofed ORGANIZER vs From must be flagged unaligned"

@@ -17,7 +17,10 @@ pub fn embed_text(text: &str) -> Vec<f32> {
     let mut vec = vec![0.0_f32; EMBEDDING_DIM];
     let lower = text.to_ascii_lowercase();
 
-    for word in lower.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() >= 2) {
+    for word in lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 2)
+    {
         let h = fnv1a(word.as_bytes());
         let idx = (h as usize) % EMBEDDING_DIM;
         let sign = if (h >> 63) == 0 { 1.0_f32 } else { -1.0_f32 };

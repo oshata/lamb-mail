@@ -15,6 +15,8 @@ FROM ${BASE_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG RUST_VERSION=1.90.0
+ARG NODE_ARCH=x64
+ARG APPIMAGE_ARCH=x86_64
 # Set to 1 when building behind a TLS-intercepting proxy that only relays 443.
 ARG APT_OVER_HTTPS=0
 
@@ -59,7 +61,7 @@ RUN set -eux; \
 # Node for the frontend build. Unpacked into /opt rather than installed from a
 # repo so the version is exactly what fetch-tools.sh vendored and is visible in
 # SHA256SUMS.
-COPY vendor/node-linux-x64.tar.xz /tmp/node.tar.xz
+COPY vendor/node-linux-${NODE_ARCH}.tar.xz /tmp/node.tar.xz
 # PATH before the RUN, not after: `npm` is a script with `#!/usr/bin/env node`,
 # so verifying it needs node already on PATH. Calling it by absolute path is not
 # enough and fails with a confusing "env: 'node': No such file or directory".
@@ -84,7 +86,7 @@ ENV PATH="/root/.cargo/bin:${PATH}"
 # appimagetool is vendored by packaging/fetch-tools.sh so the image build needs
 # no network. It is itself an AppImage; extract it so we never need FUSE.
 WORKDIR /opt/appimagetool
-COPY vendor/appimagetool-x86_64.AppImage ./appimagetool.AppImage
+COPY vendor/appimagetool-${APPIMAGE_ARCH}.AppImage ./appimagetool.AppImage
 RUN set -eux; \
     chmod +x appimagetool.AppImage; \
     ./appimagetool.AppImage --appimage-extract >/dev/null; \

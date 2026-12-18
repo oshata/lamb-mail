@@ -1288,7 +1288,11 @@ mod tests {
     fn a_watched_account_leaves_its_watcher_a_slot() {
         let _g = crate::watch_reserve::locked_for_test();
         let _r = crate::watch_reserve::Reservation::hold(crate::watch_reserve::reserve(1));
-        assert_eq!(ceiling_for(1, 3), 3, "the watcher's connection is not in the pool");
+        assert_eq!(
+            ceiling_for(1, 3),
+            3,
+            "the watcher's connection is not in the pool"
+        );
     }
 
     #[test]

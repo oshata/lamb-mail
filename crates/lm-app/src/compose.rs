@@ -60,7 +60,11 @@ pub fn rfc5322_date(unix: i64) -> String {
 /// message-id whose domain does not exist is a common spam signal, and the
 /// address the user is sending from is the one domain we know is real.
 pub fn message_id(from: &str, unix: i64, nonce: &str) -> String {
-    let domain = from.rsplit('@').next().unwrap_or("localhost").trim_end_matches('>');
+    let domain = from
+        .rsplit('@')
+        .next()
+        .unwrap_or("localhost")
+        .trim_end_matches('>');
     format!("<{unix}.{nonce}@{domain}>")
 }
 
@@ -128,10 +132,7 @@ pub fn encode_base64_mime(bytes: &[u8]) -> String {
 
 /// Decode standard base64, ignoring ASCII whitespace.
 pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
-    let clean: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if !clean.len().is_multiple_of(4) {
         return Err("invalid base64 length".into());
     }
@@ -309,10 +310,7 @@ pub fn build_full_message(draft: &ComposeDraft, unix: i64, nonce: &str) -> Vec<u
 
     head.push_str("MIME-Version: 1.0\r\n");
 
-    let html = draft
-        .html_body
-        .as_deref()
-        .filter(|h| !h.trim().is_empty());
+    let html = draft.html_body.as_deref().filter(|h| !h.trim().is_empty());
 
     let mut out = head.into_bytes();
 
@@ -385,8 +383,7 @@ fn append_text_part(out: &mut Vec<u8>, content_type: &str, body: &str) {
 
 fn append_alternative_part(out: &mut Vec<u8>, plain: &str, html: &str, boundary: &str) {
     out.extend_from_slice(
-        format!("Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n")
-            .as_bytes(),
+        format!("Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n").as_bytes(),
     );
     out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
     append_text_part(out, "text/plain; charset=utf-8", plain);
@@ -888,15 +885,24 @@ mod tests {
         // boundaries and nowhere else.
         assert_eq!(rfc5322_date(0), "Thu, 01 Jan 1970 00:00:00 +0000");
         assert_eq!(rfc5322_date(946_684_800), "Sat, 01 Jan 2000 00:00:00 +0000");
-        assert_eq!(rfc5322_date(1_234_567_890), "Fri, 13 Feb 2009 23:31:30 +0000");
+        assert_eq!(
+            rfc5322_date(1_234_567_890),
+            "Fri, 13 Feb 2009 23:31:30 +0000"
+        );
     }
 
     #[test]
     fn a_leap_day_is_not_off_by_one() {
         // 2024-02-29 was a Thursday.
-        assert_eq!(rfc5322_date(1_709_164_800), "Thu, 29 Feb 2024 00:00:00 +0000");
+        assert_eq!(
+            rfc5322_date(1_709_164_800),
+            "Thu, 29 Feb 2024 00:00:00 +0000"
+        );
         // And the day after it.
-        assert_eq!(rfc5322_date(1_709_251_200), "Fri, 01 Mar 2024 00:00:00 +0000");
+        assert_eq!(
+            rfc5322_date(1_709_251_200),
+            "Fri, 01 Mar 2024 00:00:00 +0000"
+        );
     }
 
     #[test]
@@ -923,7 +929,10 @@ mod tests {
             !head.lines().any(|l| l.starts_with("Bcc:")),
             "an injected header reached the head: {head:?}"
         );
-        assert!(head.contains("=0D=0A"), "the CRLF must be encoded: {head:?}");
+        assert!(
+            head.contains("=0D=0A"),
+            "the CRLF must be encoded: {head:?}"
+        );
         // ⚠ And the head is exactly the eight headers this builder writes.
         assert_eq!(head.lines().count(), 8, "unexpected header lines: {head:?}");
     }
@@ -966,14 +975,7 @@ mod tests {
 
     #[test]
     fn the_body_ends_crlf_and_bare_newlines_are_converted() {
-        let msg = build_message(
-            "me@e.test",
-            &["you@e.test".into()],
-            "s",
-            "one\ntwo",
-            0,
-            "n",
-        );
+        let msg = build_message("me@e.test", &["you@e.test".into()], "s", "one\ntwo", 0, "n");
         let text = String::from_utf8_lossy(&msg);
         let body = text.split("\r\n\r\n").nth(1).expect("a body");
         assert_eq!(body, "one\r\ntwo\r\n", "got {body:?}");
@@ -1012,7 +1014,11 @@ mod tests {
             env.to.iter().any(|r| r == "secret-bcc@example.test"),
             "envelope must include bcc recipients: {env:?}"
         );
-        assert_eq!(env.to.len(), 3, "envelope should deduplicate case-insensitively");
+        assert_eq!(
+            env.to.len(),
+            3,
+            "envelope should deduplicate case-insensitively"
+        );
 
         let msg = build_full_message(
             &ComposeDraft {
@@ -1041,10 +1047,7 @@ mod tests {
                 subject: "Re: Subj".into(),
                 body: "Hello".into(),
                 in_reply_to: Some("parent@example.test\r\nX-Injected: evil".into()),
-                references: vec![
-                    "<root@example.test>".into(),
-                    "parent@example.test".into(),
-                ],
+                references: vec!["<root@example.test>".into(), "parent@example.test".into()],
                 ..Default::default()
             },
             0,
@@ -1054,7 +1057,8 @@ mod tests {
         let head = text.split("\r\n\r\n").next().expect("head");
         assert!(head.lines().any(|l| l == "Cc: cc@example.test"), "{head}");
         assert!(
-            head.lines().any(|l| l.starts_with("In-Reply-To: <parent@example.test")),
+            head.lines()
+                .any(|l| l.starts_with("In-Reply-To: <parent@example.test")),
             "In-Reply-To must be emitted and sanitized: {head}"
         );
         assert!(
@@ -1116,7 +1120,10 @@ mod tests {
     fn reply_does_not_double_prefix_re() {
         let (_d, s, blobs) = seed_compose_store();
         s.conn()
-            .execute("UPDATE messages SET subject = 'Re: Already' WHERE id = 42", [])
+            .execute(
+                "UPDATE messages SET subject = 'Re: Already' WHERE id = 42",
+                [],
+            )
             .unwrap();
         let seed = draft_from_message(s.conn(), &blobs, 42, ReplyMode::Reply)
             .expect("draft")
@@ -1149,7 +1156,9 @@ mod tests {
         assert_eq!(seed.subject, "Fwd: Project Update");
         assert!(seed.in_reply_to.is_none());
         assert!(seed.references.is_empty());
-        assert!(seed.body.contains("---------- Forwarded message ----------"));
+        assert!(seed
+            .body
+            .contains("---------- Forwarded message ----------"));
         assert!(seed.body.contains("From: Alice <alice@remote.test>"));
         assert!(seed.body.contains("FTS fallback text"));
     }

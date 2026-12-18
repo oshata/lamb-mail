@@ -321,7 +321,9 @@ pub fn run_agent_loop<M: AgentModel, E: AgentToolExecutor, A: ApprovalResponder>
                 tool_calls_executed,
                 writes_executed,
                 total_tokens,
-                summary: format!("Stopped: wall-clock limit exceeded ({writes_executed} write(s) completed)"),
+                summary: format!(
+                    "Stopped: wall-clock limit exceeded ({writes_executed} write(s) completed)"
+                ),
                 dry_run_actions,
                 audit_entries,
             };
@@ -411,7 +413,8 @@ pub fn run_agent_loop<M: AgentModel, E: AgentToolExecutor, A: ApprovalResponder>
                     }
 
                     // 1. Structural hard limits (09 §9)
-                    if let Some(reason) = is_forbidden_invocation(&call.tool_name, &call.arguments) {
+                    if let Some(reason) = is_forbidden_invocation(&call.tool_name, &call.arguments)
+                    {
                         audit_entries.push(AuditEntryDraft {
                             actor: actor.clone(),
                             tool: call.tool_name.clone(),
@@ -436,7 +439,8 @@ pub fn run_agent_loop<M: AgentModel, E: AgentToolExecutor, A: ApprovalResponder>
 
                     // 2. Allowlist check
                     if !cfg.allowed_tools.iter().any(|t| t == &call.tool_name) {
-                        let reason = format!("tool `{}` is not in automation allowlist", call.tool_name);
+                        let reason =
+                            format!("tool `{}` is not in automation allowlist", call.tool_name);
                         audit_entries.push(AuditEntryDraft {
                             actor: actor.clone(),
                             tool: call.tool_name.clone(),
@@ -460,11 +464,15 @@ pub fn run_agent_loop<M: AgentModel, E: AgentToolExecutor, A: ApprovalResponder>
                     }
 
                     // 3. Repeated identical call dedup
-                    let sig = call_signature_hash(&call.server_name, &call.tool_name, &call.arguments);
+                    let sig =
+                        call_signature_hash(&call.server_name, &call.tool_name, &call.arguments);
                     let seen = repeat_counts.entry(sig).or_insert(0);
                     *seen += 1;
                     if *seen > cfg.bounds.max_identical_calls {
-                        let reason = format!("repeated identical tool call `{}` exceeded bound", call.tool_name);
+                        let reason = format!(
+                            "repeated identical tool call `{}` exceeded bound",
+                            call.tool_name
+                        );
                         return AgentRunReport {
                             state: RunTerminationState::Failed(reason.clone()),
                             steps_executed,
@@ -573,7 +581,11 @@ pub fn run_agent_loop<M: AgentModel, E: AgentToolExecutor, A: ApprovalResponder>
                             };
                         }
                         ToolApprovalMode::Auto => {
-                            if is_write { "auto" } else { "not-required" }
+                            if is_write {
+                                "auto"
+                            } else {
+                                "not-required"
+                            }
                         }
                         ToolApprovalMode::Confirm => {
                             let created = now_fn();
@@ -584,7 +596,11 @@ pub fn run_agent_loop<M: AgentModel, E: AgentToolExecutor, A: ApprovalResponder>
                                 server_name: call.server_name.clone(),
                                 tool_name: call.tool_name.clone(),
                                 arguments: call.arguments.clone(),
-                                irreversible: is_irreversible_tool(&call.tool_name, is_external, is_write),
+                                irreversible: is_irreversible_tool(
+                                    &call.tool_name,
+                                    is_external,
+                                    is_write,
+                                ),
                                 tainted,
                                 created_at: created,
                                 expires_at: created + cfg.bounds.approval_ttl_secs,
@@ -639,7 +655,8 @@ pub fn run_agent_loop<M: AgentModel, E: AgentToolExecutor, A: ApprovalResponder>
                                 }
                                 ApprovalOutcome::Approved => "approved",
                                 ApprovalOutcome::AlwaysAllow => {
-                                    user_modes.insert(call.tool_name.clone(), ToolApprovalMode::Auto);
+                                    user_modes
+                                        .insert(call.tool_name.clone(), ToolApprovalMode::Auto);
                                     "approved"
                                 }
                             }
@@ -650,7 +667,8 @@ pub fn run_agent_loop<M: AgentModel, E: AgentToolExecutor, A: ApprovalResponder>
                     // Every tool output returned to the model marks the context tainted (09 §3)
                     tainted = true;
 
-                    match executor.execute_tool(&call.server_name, &call.tool_name, &call.arguments) {
+                    match executor.execute_tool(&call.server_name, &call.tool_name, &call.arguments)
+                    {
                         Ok(out) => {
                             if is_write {
                                 writes_executed += 1;

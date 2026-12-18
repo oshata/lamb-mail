@@ -510,7 +510,9 @@ fn parse_event_component(comp: &Component, quirks: &mut Vec<String>) -> Option<E
             let mut offset = None;
             let mut abs_utc = None;
             if let Some(t) = c.prop("TRIGGER") {
-                if t.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME")) {
+                if t.param("VALUE")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME"))
+                {
                     if let Ok(DateTimeValue::Utc(ts)) =
                         parse_ical_datetime(&t.value, None, Some("DATE-TIME"))
                     {
@@ -544,9 +546,15 @@ fn parse_event_component(comp: &Component, quirks: &mut Vec<String>) -> Option<E
         description: comp.prop("DESCRIPTION").map(|p| unescape_text(&p.value)),
         location: comp.prop("LOCATION").map(|p| unescape_text(&p.value)),
         url: comp.prop("URL").map(|p| p.value.trim().to_string()),
-        status: comp.prop("STATUS").map(|p| p.value.trim().to_ascii_uppercase()),
-        transparency: comp.prop("TRANSP").map(|p| p.value.trim().to_ascii_uppercase()),
-        classification: comp.prop("CLASS").map(|p| p.value.trim().to_ascii_uppercase()),
+        status: comp
+            .prop("STATUS")
+            .map(|p| p.value.trim().to_ascii_uppercase()),
+        transparency: comp
+            .prop("TRANSP")
+            .map(|p| p.value.trim().to_ascii_uppercase()),
+        classification: comp
+            .prop("CLASS")
+            .map(|p| p.value.trim().to_ascii_uppercase()),
         start,
         end,
         duration_secs,
@@ -569,7 +577,9 @@ pub fn parse_calendar(input: &str) -> Result<Calendar, String> {
         .find(|c| c.name == "VCALENDAR")
         .ok_or_else(|| "missing VCALENDAR component".to_string())?;
 
-    let method = root.prop("METHOD").map(|p| p.value.trim().to_ascii_uppercase());
+    let method = root
+        .prop("METHOD")
+        .map(|p| p.value.trim().to_ascii_uppercase());
     let prodid = root.prop("PRODID").map(|p| unescape_text(&p.value));
     let timezones = root
         .children

@@ -306,8 +306,14 @@ pub fn parse_vcard(raw: &str) -> Result<VCard, String> {
             }
             "N" => {
                 let mut parts = prop.value.split(';');
-                let fam = parts.next().map(|s| unescape_vcard(s.trim())).unwrap_or_default();
-                let giv = parts.next().map(|s| unescape_vcard(s.trim())).unwrap_or_default();
+                let fam = parts
+                    .next()
+                    .map(|s| unescape_vcard(s.trim()))
+                    .unwrap_or_default();
+                let giv = parts
+                    .next()
+                    .map(|s| unescape_vcard(s.trim()))
+                    .unwrap_or_default();
                 if !fam.is_empty() {
                     family_name = Some(fam);
                 }
@@ -338,7 +344,11 @@ pub fn parse_vcard(raw: &str) -> Result<VCard, String> {
                 }
             }
             "EMAIL" => {
-                let v = prop.value.trim().strip_prefix("mailto:").unwrap_or(prop.value.trim());
+                let v = prop
+                    .value
+                    .trim()
+                    .strip_prefix("mailto:")
+                    .unwrap_or(prop.value.trim());
                 if !v.is_empty() {
                     emails.push(TypedValue {
                         value: v.to_string(),
@@ -348,7 +358,11 @@ pub fn parse_vcard(raw: &str) -> Result<VCard, String> {
                 }
             }
             "TEL" => {
-                let v = prop.value.trim().strip_prefix("tel:").unwrap_or(prop.value.trim());
+                let v = prop
+                    .value
+                    .trim()
+                    .strip_prefix("tel:")
+                    .unwrap_or(prop.value.trim());
                 if !v.is_empty() {
                     phones.push(TypedValue {
                         value: v.to_string(),

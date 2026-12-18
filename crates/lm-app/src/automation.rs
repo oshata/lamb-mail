@@ -7,9 +7,7 @@ use lm_automation::policy::{
     is_automation_surface_tool, is_forbidden_invocation, is_irreversible_tool,
     resolve_tool_approval, SystemPolicy,
 };
-use lm_automation::runtime::{
-    redact_args_json, AgentBounds, UndoRecord,
-};
+use lm_automation::runtime::{redact_args_json, AgentBounds, UndoRecord};
 use lm_automation::templates::{recompute_cost_micros, shipped_templates};
 use lm_automation::triggers::{validate_cron_expression, TriggerSpec};
 use lm_llm::context::{extract_bare_email, ToolApprovalMode};
@@ -269,8 +267,8 @@ pub fn list_automations(conn: &Connection) -> Result<Vec<AutomationDto>, String>
 }
 
 fn validate_trigger_json(raw: &str) -> Result<TriggerSpec, String> {
-    let spec: TriggerSpec = serde_json::from_str(raw)
-        .map_err(|e| format!("invalid trigger JSON: {e}"))?;
+    let spec: TriggerSpec =
+        serde_json::from_str(raw).map_err(|e| format!("invalid trigger JSON: {e}"))?;
     if let TriggerSpec::Schedule { ref cron } = spec {
         validate_cron_expression(cron)?;
     }
@@ -423,14 +421,13 @@ pub fn enqueue_rule_triggered_run(
 
 fn load_user_tool_modes(conn: &Connection) -> HashMap<String, ToolApprovalMode> {
     let mut map = HashMap::new();
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT tool_name, mode FROM mcp_tool_permissions WHERE server_name = 'builtin'",
-    ) else {
+    let Ok(mut stmt) = conn
+        .prepare("SELECT tool_name, mode FROM mcp_tool_permissions WHERE server_name = 'builtin'")
+    else {
         return map;
     };
-    let Ok(rows) = stmt.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    }) else {
+    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+    else {
         return map;
     };
     for (tool, mode) in rows.filter_map(Result::ok) {
@@ -444,6 +441,7 @@ fn load_user_tool_modes(conn: &Connection) -> HashMap<String, ToolApprovalMode> 
     map
 }
 
+#[allow(clippy::too_many_arguments)]
 fn log_audit_row(
     conn: &Connection,
     now_utc: i64,
@@ -507,7 +505,11 @@ fn determine_planned_action(
     }
 
     let Some(mid) = target_id else {
-        return Ok(("No messages available to process.".into(), json!({}), participants));
+        return Ok((
+            "No messages available to process.".into(),
+            json!({}),
+            participants,
+        ));
     };
 
     let row: Option<(Option<String>, Option<String>, Option<String>)> = conn
@@ -554,7 +556,9 @@ fn determine_planned_action(
         ));
     }
     if auto.allowed_tools.iter().any(|t| t == "mail_move")
-        && (lower_obj.contains("move") || lower_obj.contains("file") || lower_obj.contains("newsletter"))
+        && (lower_obj.contains("move")
+            || lower_obj.contains("file")
+            || lower_obj.contains("newsletter"))
     {
         let dest_mb: i64 = conn
             .query_row(
@@ -626,17 +630,27 @@ fn execute_store_tool(
             let add: Vec<String> = args
                 .get("add")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
             let remove: Vec<String> = args
                 .get("remove")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
             let mut prior = Vec::new();
             for mid in &mids {
                 let flags: i64 = conn
-                    .query_row("SELECT flags FROM messages WHERE id = ?1", [mid], |r| r.get(0))
+                    .query_row("SELECT flags FROM messages WHERE id = ?1", [mid], |r| {
+                        r.get(0)
+                    })
                     .map_err(|_| format!("message {mid} not found"))?;
                 prior.push((*mid, flags));
                 let seen = if add.iter().any(|f| f == "\\Seen") {
@@ -683,7 +697,10 @@ fn execute_store_tool(
                 moves.push((*mid, src, dest));
             }
             let undo = serde_json::to_string(&UndoRecord::Move { moves }).ok();
-            Ok((format!("Moved {} message(s) to mailbox #{dest}", mids.len()), undo))
+            Ok((
+                format!("Moved {} message(s) to mailbox #{dest}", mids.len()),
+                undo,
+            ))
         }
         "mail_delete" => {
             let mids: Vec<i64> = args
@@ -716,7 +733,9 @@ fn execute_store_tool(
         }
         "mail_create_draft" => {
             let acct_id: i64 = conn
-                .query_row("SELECT id FROM accounts ORDER BY id LIMIT 1", [], |r| r.get(0))
+                .query_row("SELECT id FROM accounts ORDER BY id LIMIT 1", [], |r| {
+                    r.get(0)
+                })
                 .map_err(|_| "no account configured".to_string())?;
             let to = args.get("to").cloned().unwrap_or_else(|| json!([]));
             let cc = args.get("cc").cloned().unwrap_or_else(|| json!([]));
@@ -745,7 +764,10 @@ fn execute_store_tool(
             let name = args.get("name").and_then(Value::as_str).unwrap_or("");
             let pred = args.get("predicate").and_then(Value::as_str).unwrap_or("");
             let id = smart::save(conn, name, pred, now_utc)?;
-            let undo = serde_json::to_string(&UndoRecord::CreateSmartMailbox { smart_mailbox_id: id }).ok();
+            let undo = serde_json::to_string(&UndoRecord::CreateSmartMailbox {
+                smart_mailbox_id: id,
+            })
+            .ok();
             Ok((format!("Created smart mailbox #{id}"), undo))
         }
         "calendar_create_event" => {
@@ -768,12 +790,21 @@ fn execute_store_tool(
                     id: None,
                     calendar_id: cal_id,
                     summary: summary.into(),
-                    description: args.get("description").and_then(Value::as_str).map(String::from),
-                    location: args.get("location").and_then(Value::as_str).map(String::from),
+                    description: args
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                    location: args
+                        .get("location")
+                        .and_then(Value::as_str)
+                        .map(String::from),
                     start_utc,
                     end_utc,
                     tzid: None,
-                    is_all_day: args.get("is_all_day").and_then(Value::as_bool).unwrap_or(false),
+                    is_all_day: args
+                        .get("is_all_day")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
                     rrule: args.get("rrule").and_then(Value::as_str).map(String::from),
                 },
                 now_utc,
@@ -789,7 +820,10 @@ fn execute_store_tool(
                 .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>())
                 .unwrap_or_default();
             let subj = args.get("subject").and_then(Value::as_str).unwrap_or("");
-            Ok((format!("Queued message `{subj}` to {}", to.join(", ")), None))
+            Ok((
+                format!("Queued message `{subj}` to {}", to.join(", ")),
+                None,
+            ))
         }
         _ => Err(format!("tool `{tool_name}` is not executable here")),
     }
@@ -929,7 +963,8 @@ pub fn run_automation_now(
     }
 
     // 3. Inbound mail / trigger data is always tainted (09 §3, §4)
-    let tainted = !message_ids.is_empty() || trigger_kind == "mail" || trigger_kind == "rule_action";
+    let tainted =
+        !message_ids.is_empty() || trigger_kind == "mail" || trigger_kind == "rule_action";
     let user_modes = load_user_tool_modes(conn);
     let mode_override = if auto.approval_mode == "auto" {
         user_modes
@@ -1167,7 +1202,8 @@ pub fn expire_stale_approvals(conn: &Connection, now_utc: i64) -> Result<usize, 
               WHERE state = 'pending' AND expires_at <= ?1",
         )
         .map_err(|e| e.to_string())?;
-    let expired: Vec<(String, i64, Option<i64>, String, String, Option<String>)> = stmt
+    type ExpiredApprovalRow = (String, i64, Option<i64>, String, String, Option<String>);
+    let expired: Vec<ExpiredApprovalRow> = stmt
         .query_map([now_utc], |r| {
             Ok((
                 r.get(0)?,
@@ -1266,7 +1302,8 @@ pub fn decide_approval(
     }
     expire_stale_approvals(conn, now_utc)?;
 
-    let row: Option<(i64, Option<i64>, String, String, String, Option<String>)> = conn
+    type PendingApprovalRow = (i64, Option<i64>, String, String, String, Option<String>);
+    let row: Option<PendingApprovalRow> = conn
         .query_row(
             "SELECT run_id, automation_id, server_name, tool_name, arguments, model
                FROM pending_approvals
@@ -1425,7 +1462,9 @@ pub fn export_audit_log(conn: &Connection, format: &str) -> Result<String, Strin
             Ok(lines.join("\n"))
         }
         "csv" => {
-            let mut out = String::from("id,ts,run_id,actor,tool,approval,outcome,reversible,model,arguments,detail\n");
+            let mut out = String::from(
+                "id,ts,run_id,actor,tool,approval,outcome,reversible,model,arguments,detail\n",
+            );
             for r in rows {
                 let line = [
                     r.id.to_string(),
@@ -1451,6 +1490,7 @@ pub fn export_audit_log(conn: &Connection, format: &str) -> Result<String, Strin
 }
 
 /// 09 §7 / FR-9.5: Enforce hard 90-day minimum retention floor; audit_log is never pruned below 90 days.
+#[allow(dead_code)] // Unit-tested retention helper verified by perturb D23 (09 §7).
 pub fn prune_audit_log(
     conn: &Connection,
     configured_retention_days: i64,
@@ -1481,7 +1521,9 @@ pub fn undo_automation_run(
         )
         .map_err(|e| e.to_string())?;
     let rows: Vec<(i64, i64, String, Option<String>)> = stmt
-        .query_map([run_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(4)?)))
+        .query_map([run_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(4)?))
+        })
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
@@ -1526,7 +1568,9 @@ pub fn undo_automation_run(
                 }
                 notes.push(format!("Restored flags from {tool}"));
             }
-            UndoRecord::DeleteToTrash { source_mailboxes, .. } => {
+            UndoRecord::DeleteToTrash {
+                source_mailboxes, ..
+            } => {
                 for (mid, src_mb) in source_mailboxes {
                     imap_ops::move_message_to(conn, mid, None, src_mb, now_utc)
                         .map_err(|e| e.to_string())?;
@@ -1608,40 +1652,43 @@ pub fn triage_messages(
             .unwrap_or(0)
             > 0;
 
-        let (urgency, reason, proposed_action) =
-            if lower.contains("unsubscribe") || lower.contains("weekly digest") || lower.contains("newsletter") {
-                (
-                    "newsletter",
-                    "Bulk mailing / unsubscribe marker present".into(),
-                    "Move to Newsletters (requires approval)".into(),
-                )
-            } else if (is_vip && (lower.contains("urgent") || lower.contains("asap") || lower.contains("deadline")))
-                || lower.contains("action required")
-                || lower.contains("outage")
-                || lower.contains("p0")
-            {
-                (
-                    "urgent",
-                    if is_vip {
-                        "VIP sender with explicit deadline/urgency signal".into()
-                    } else {
-                        "Explicit action-required or outage indicator".into()
-                    },
-                    "Flag for immediate review".into(),
-                )
-            } else if lower.contains("fyi") || lower.contains("no reply needed") {
-                (
-                    "low",
-                    "Informational update with no requested action".into(),
-                    "Mark read / file after review".into(),
-                )
-            } else {
-                (
-                    "normal",
-                    "Standard correspondence requiring normal turnaround".into(),
-                    "Keep in Inbox".into(),
-                )
-            };
+        let (urgency, reason, proposed_action) = if lower.contains("unsubscribe")
+            || lower.contains("weekly digest")
+            || lower.contains("newsletter")
+        {
+            (
+                "newsletter",
+                "Bulk mailing / unsubscribe marker present".into(),
+                "Move to Newsletters (requires approval)".into(),
+            )
+        } else if (is_vip
+            && (lower.contains("urgent") || lower.contains("asap") || lower.contains("deadline")))
+            || lower.contains("action required")
+            || lower.contains("outage")
+            || lower.contains("p0")
+        {
+            (
+                "urgent",
+                if is_vip {
+                    "VIP sender with explicit deadline/urgency signal".into()
+                } else {
+                    "Explicit action-required or outage indicator".into()
+                },
+                "Flag for immediate review".into(),
+            )
+        } else if lower.contains("fyi") || lower.contains("no reply needed") {
+            (
+                "low",
+                "Informational update with no requested action".into(),
+                "Mark read / file after review".into(),
+            )
+        } else {
+            (
+                "normal",
+                "Standard correspondence requiring normal turnaround".into(),
+                "Keep in Inbox".into(),
+            )
+        };
 
         items.push(TriageItemDto {
             message_id: mid,
@@ -1817,7 +1864,8 @@ mod tests {
         )
         .unwrap();
 
-        let run = run_automation_now(conn, aid, "mail", vec![10], Some(false), 1_700_000_010).unwrap();
+        let run =
+            run_automation_now(conn, aid, "mail", vec![10], Some(false), 1_700_000_010).unwrap();
         assert_eq!(
             run.state, "awaiting_approval",
             "tainted mail write must require approval card"
@@ -1857,7 +1905,10 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(mb_reverted, 1, "undo must restore message to source mailbox");
+        assert_eq!(
+            mb_reverted, 1,
+            "undo must restore message to source mailbox"
+        );
     }
 
     #[test]
@@ -1865,7 +1916,8 @@ mod tests {
         let (_dir, store) = seed();
         let conn = store.conn();
         let aid = install_automation_template(conn, "newsletter_filing", 1_700_000_000).unwrap();
-        let run = run_automation_now(conn, aid, "manual", vec![10], Some(true), 1_700_000_010).unwrap();
+        let run =
+            run_automation_now(conn, aid, "manual", vec![10], Some(true), 1_700_000_010).unwrap();
         assert_eq!(
             run.state, "succeeded",
             "dry-run must record would_execute without mutating store"
@@ -1908,7 +1960,8 @@ mod tests {
             1_700_000_000,
         )
         .unwrap();
-        let run = run_automation_now(conn, aid, "mail", vec![10], Some(false), 1_700_000_000).unwrap();
+        let run =
+            run_automation_now(conn, aid, "mail", vec![10], Some(false), 1_700_000_000).unwrap();
         let cards = list_pending_approvals(conn, 1_700_000_010).unwrap();
         assert_eq!(cards.len(), 1);
 
@@ -1937,7 +1990,10 @@ mod tests {
 
         // Even if caller requests 7 days retention, 90-day floor must preserve 50-day-old entry
         let pruned = prune_audit_log(conn, 7, now).unwrap();
-        assert_eq!(pruned, 1, "retention sweep must never delete rows newer than 90 days");
+        assert_eq!(
+            pruned, 1,
+            "retention sweep must never delete rows newer than 90 days"
+        );
 
         let jsonl = export_audit_log(conn, "jsonl").unwrap();
         assert!(jsonl.contains("mail_search"));

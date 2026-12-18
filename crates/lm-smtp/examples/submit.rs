@@ -174,8 +174,9 @@ fn main() {
     // `permit_sasl_authenticated, reject`, so an UNAUTHENTICATED relay attempt
     // is refused 554 — a genuine 5xx from a real server rather than a fixture.
     // ⚠ 04 §7: never silently retry a 5xx, so the split has to be right.
-    let stream2 = lm_smtp::starttls_connect(&policy, host, port, cfg, Duration::from_secs(10), ehlo)
-        .expect("second starttls connect");
+    let stream2 =
+        lm_smtp::starttls_connect(&policy, host, port, cfg, Duration::from_secs(10), ehlo)
+            .expect("second starttls connect");
     let duplex2 = lm_tls::TlsDuplex::new(stream2);
     let mut anon =
         Session::after_starttls(duplex2.clone(), duplex2, ehlo).expect("after starttls 2");

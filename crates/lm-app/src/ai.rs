@@ -14,9 +14,7 @@ use lm_llm::embeddings::{
 };
 use lm_llm::openai::OpenAiCompatibleProvider;
 use lm_llm::pricing::{check_monthly_cap, compute_cost_micros};
-use lm_llm::types::{
-    Effort, FeatureId, GenerateRequest, Role, ThinkingMode, Turn, Usage,
-};
+use lm_llm::types::{Effort, FeatureId, GenerateRequest, Role, ThinkingMode, Turn, Usage};
 use lm_llm::Provider;
 use lm_mcp::client::validate_env_no_inline_secrets;
 use lm_policy::{EgressMode, EgressPolicy, HostKind, HttpClient};
@@ -434,23 +432,23 @@ pub fn check_feature_policy(
         return Err("AI features are disabled in Settings".into());
     }
     if !feature_enabled(&settings.features, feature) {
-        return Err(format!("AI feature `{}` is disabled in Settings", feature.as_str()));
+        return Err(format!(
+            "AI feature `{}` is disabled in Settings",
+            feature.as_str()
+        ));
     }
 
     let profiles = list_provider_profiles(conn).map_err(|e| e.to_string())?;
-    let chosen = profiles
-        .into_iter()
-        .next()
-        .unwrap_or(ProviderProfileDto {
-            id: 0,
-            name: "local-extractive".into(),
-            kind: "local".into(),
-            model: "local-extractive-v1".into(),
-            base_url: None,
-            secret_handle: None,
-            is_default: true,
-            is_local: true,
-        });
+    let chosen = profiles.into_iter().next().unwrap_or(ProviderProfileDto {
+        id: 0,
+        name: "local-extractive".into(),
+        kind: "local".into(),
+        model: "local-extractive-v1".into(),
+        base_url: None,
+        secret_handle: None,
+        is_default: true,
+        is_local: true,
+    });
 
     let is_local = chosen.is_local;
     if settings.egress_mode == "local-only" && !is_local {
@@ -479,6 +477,7 @@ pub fn check_feature_policy(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn record_usage(
     conn: &Connection,
     now_utc: i64,
@@ -674,13 +673,20 @@ fn try_run_provider(
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| "Anthropic profile requires a configured secret handle".to_string())?
                 .to_string();
-            let p = AnthropicProvider::new(&http, key, resolved.model.clone())
-                .with_base_url(url_str);
-            p.generate(&req, &mut sink, &cancel).map_err(|e| e.to_string())?
+            let p =
+                AnthropicProvider::new(&http, key, resolved.model.clone()).with_base_url(url_str);
+            p.generate(&req, &mut sink, &cancel)
+                .map_err(|e| e.to_string())?
         }
         _ => {
-            let p = OpenAiCompatibleProvider::new(&http, url_str, resolved.model.clone(), resolved.is_local);
-            p.generate(&req, &mut sink, &cancel).map_err(|e| e.to_string())?
+            let p = OpenAiCompatibleProvider::new(
+                &http,
+                url_str,
+                resolved.model.clone(),
+                resolved.is_local,
+            );
+            p.generate(&req, &mut sink, &cancel)
+                .map_err(|e| e.to_string())?
         }
     };
 
@@ -725,7 +731,11 @@ pub fn summarise_thread(
             .take(6)
             .map(|l| SummaryBullet {
                 message_id,
-                text: l.trim().trim_start_matches(['-', '*', '•']).trim().to_string(),
+                text: l
+                    .trim()
+                    .trim_start_matches(['-', '*', '•'])
+                    .trim()
+                    .to_string(),
             })
             .collect();
         return Ok(ThreadSummaryResult {
@@ -755,7 +765,11 @@ pub fn summarise_thread(
             .unwrap_or("(empty body)");
         bullets.push(SummaryBullet {
             message_id: msg.message_id,
-            text: format!("{}: {}", msg.sender, first_line.chars().take(160).collect::<String>()),
+            text: format!(
+                "{}: {}",
+                msg.sender,
+                first_line.chars().take(160).collect::<String>()
+            ),
         });
         for line in clean.lines() {
             let trimmed = line.trim();
@@ -763,7 +777,9 @@ pub fn summarise_thread(
                 open_questions.push(trimmed.to_string());
             }
             let lower = trimmed.to_ascii_lowercase();
-            if (lower.contains("please ") || lower.contains("could you") || lower.contains("action"))
+            if (lower.contains("please ")
+                || lower.contains("could you")
+                || lower.contains("action"))
                 && asked_of_you.len() < 4
             {
                 asked_of_you.push(trimmed.to_string());
@@ -822,13 +838,18 @@ pub fn draft_reply(
         &[],
     );
 
-    let subject = if loaded.primary_subject.to_ascii_lowercase().starts_with("re:") {
+    let subject = if loaded
+        .primary_subject
+        .to_ascii_lowercase()
+        .starts_with("re:")
+    {
         loaded.primary_subject.clone()
     } else {
         format!("Re: {}", loaded.primary_subject)
     };
 
-    if let Some((text, usage, _)) = try_run_provider(&resolved, FeatureId::DraftReply, &ctx, 2048)? {
+    if let Some((text, usage, _)) = try_run_provider(&resolved, FeatureId::DraftReply, &ctx, 2048)?
+    {
         let _ = record_usage(
             conn,
             now_utc,
@@ -974,6 +995,7 @@ pub fn extract_items(
 }
 
 /// Populate missing rows in `message_embeddings` using deterministic local embeddings (04 §6.4 / FR-7.5).
+#[allow(dead_code)] // Unit-tested helper for local vector index backfill (04 §6.4).
 pub fn index_missing_embeddings(
     conn: &Connection,
     limit: usize,
@@ -1228,7 +1250,8 @@ mod tests {
         )
         .unwrap();
 
-        let err = summarise_thread(conn, 100, 1_750_000_000).expect_err("must refuse when disabled");
+        let err =
+            summarise_thread(conn, 100, 1_750_000_000).expect_err("must refuse when disabled");
         assert!(
             err.contains("disabled"),
             "AI disabled refusal must say so: {err}"
@@ -1330,17 +1353,20 @@ mod tests {
         let (_d, store) = test_store();
         let conn = store.conn();
 
-        let err = save_mcp_server(
-            conn,
-            McpServerInput {
-                id: None,
-                name: "github".into(),
-                transport: "stdio".into(),
-                config_json: r#"{"command":"npx","args":[],"env":{"GITHUB_TOKEN":"ghp_inline_leak"}}"#.into(),
-                enabled: true,
-            },
-        )
-        .expect_err("inline secret must be refused");
+        let err =
+            save_mcp_server(
+                conn,
+                McpServerInput {
+                    id: None,
+                    name: "github".into(),
+                    transport: "stdio".into(),
+                    config_json:
+                        r#"{"command":"npx","args":[],"env":{"GITHUB_TOKEN":"ghp_inline_leak"}}"#
+                            .into(),
+                    enabled: true,
+                },
+            )
+            .expect_err("inline secret must be refused");
         assert!(
             err.contains("@secret:"),
             "MCP config refusal must require @secret handle: {err}"
@@ -1352,7 +1378,9 @@ mod tests {
                 id: None,
                 name: "github".into(),
                 transport: "stdio".into(),
-                config_json: r#"{"command":"npx","args":[],"env":{"GITHUB_TOKEN":"@secret:github-mcp"}}"#.into(),
+                config_json:
+                    r#"{"command":"npx","args":[],"env":{"GITHUB_TOKEN":"@secret:github-mcp"}}"#
+                        .into(),
                 enabled: true,
             },
         )

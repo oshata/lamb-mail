@@ -73,10 +73,12 @@ pub fn split_mbox_messages(bytes: &[u8]) -> Vec<Vec<u8>> {
     }
 
     // Fallback: a single raw RFC 5322 message file without `From ` envelope
-    if messages.is_empty() && !bytes.is_empty() && bytes.len() <= MAX_IMPORT_MESSAGE_BYTES {
-        if text.contains("From:") || text.contains("Subject:") || text.contains("Message-ID:") {
-            messages.push(bytes.to_vec());
-        }
+    if messages.is_empty()
+        && !bytes.is_empty()
+        && bytes.len() <= MAX_IMPORT_MESSAGE_BYTES
+        && (text.contains("From:") || text.contains("Subject:") || text.contains("Message-ID:"))
+    {
+        messages.push(bytes.to_vec());
     }
     messages
 }
@@ -136,7 +138,9 @@ fn extract_plist_key_int(block: &str, key: &str) -> Option<i64> {
 
 fn ensure_import_account(conn: &Connection, now_utc: i64) -> Result<i64, String> {
     if let Some(id) = conn
-        .query_row("SELECT id FROM accounts ORDER BY id LIMIT 1", [], |r| r.get(0))
+        .query_row("SELECT id FROM accounts ORDER BY id LIMIT 1", [], |r| {
+            r.get(0)
+        })
         .optional()
         .map_err(|e| e.to_string())?
     {
@@ -177,7 +181,11 @@ fn ensure_mailbox(conn: &Connection, account_id: i64, name: &str) -> Result<i64,
     Ok(conn.last_insert_rowid())
 }
 
-fn message_already_imported(conn: &Connection, account_id: i64, msgid: &str) -> Result<bool, String> {
+fn message_already_imported(
+    conn: &Connection,
+    account_id: i64,
+    msgid: &str,
+) -> Result<bool, String> {
     let exists: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM messages WHERE account_id = ?1 AND message_id_hdr = ?2 LIMIT 1",
@@ -225,7 +233,15 @@ fn ingest_mbox_bytes(
                 continue;
             }
         }
-        if store_bodies(blobs, &raw, &parsed, &mut im, RawRetention::Retain, DECODE_BUDGET).is_err()
+        if store_bodies(
+            blobs,
+            &raw,
+            &parsed,
+            &mut im,
+            RawRetention::Retain,
+            DECODE_BUDGET,
+        )
+        .is_err()
         {
             errors += 1;
             continue;
@@ -450,11 +466,7 @@ pub fn import_contacts_vcard(conn: &Connection, vcard_text: &str) -> Result<i64,
         let vc = parse_vcard(&block)?;
         let display_name = vc
             .display_name
-            .or_else(|| {
-                vc.emails
-                    .first()
-                    .map(|e| e.value.clone())
-            })
+            .or_else(|| vc.emails.first().map(|e| e.value.clone()))
             .unwrap_or_else(|| "Imported Contact".into());
         save_contact(
             conn,
@@ -519,10 +531,7 @@ Looks good!\r\n"
 
         // Re-importing the exact same mbox must deduplicate both messages by Message-ID
         let r2 = import_mbox_path(store.conn(), &blobs, &mbox_file, None, 1_765_800_100).unwrap();
-        assert_eq!(
-            r2.imported, 0,
-            "re-import must deduplicate by Message-ID"
-        );
+        assert_eq!(r2.imported, 0, "re-import must deduplicate by Message-ID");
         assert_eq!(r2.skipped_duplicates, 2);
 
         let body: String = store
@@ -557,8 +566,14 @@ Looks good!\r\n"
         )
         .unwrap();
 
-        let rep = import_mbox_path(store.conn(), &blobs, &bundle, Some("AppleSent"), 1_765_800_000)
-            .unwrap();
+        let rep = import_mbox_path(
+            store.conn(),
+            &blobs,
+            &bundle,
+            Some("AppleSent"),
+            1_765_800_000,
+        )
+        .unwrap();
         assert_eq!(rep.imported, 2);
         assert_eq!(rep.discovered_accounts.len(), 1);
         assert_eq!(rep.discovered_accounts[0].email, "ada@example.org");
@@ -575,8 +590,7 @@ Looks good!\r\n"
         )
         .unwrap();
 
-        let tb_rep =
-            import_thunderbird_profile(store.conn(), &blobs, &tb, 1_765_800_050).unwrap();
+        let tb_rep = import_thunderbird_profile(store.conn(), &blobs, &tb, 1_765_800_050).unwrap();
         assert_eq!(tb_rep.imported, 1);
     }
 

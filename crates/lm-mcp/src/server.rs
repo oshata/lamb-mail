@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 use crate::protocol::{
     negotiate_version, version_allows_batching, version_supports_structured_output, JsonRpcRequest,
     JsonRpcResponse, McpCapabilities, McpPromptArg, McpPromptSpec, McpResourceTemplate,
-    McpToolSpec, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, LATEST_VERSION,
-    METHOD_NOT_FOUND, PARSE_ERROR, SERVER_NOT_INITIALIZED,
+    McpToolSpec, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, LATEST_VERSION, METHOD_NOT_FOUND,
+    PARSE_ERROR, SERVER_NOT_INITIALIZED,
 };
 
 pub const MAX_SERVER_FRAME_BYTES: usize = 2 * 1024 * 1024;
@@ -511,46 +511,80 @@ pub fn builtin_prompts() -> Vec<McpPromptSpec> {
             name: "triage_inbox".into(),
             description: "Review inbox messages and propose priority triage.".into(),
             arguments: vec![
-                McpPromptArg { name: "mailbox".into(), description: "Mailbox path".into(), required: false },
-                McpPromptArg { name: "criteria".into(), description: "Urgency criteria".into(), required: false },
+                McpPromptArg {
+                    name: "mailbox".into(),
+                    description: "Mailbox path".into(),
+                    required: false,
+                },
+                McpPromptArg {
+                    name: "criteria".into(),
+                    description: "Urgency criteria".into(),
+                    required: false,
+                },
             ],
         },
         McpPromptSpec {
             name: "summarise_thread".into(),
             description: "Produce a message-attributed summary of a thread.".into(),
-            arguments: vec![
-                McpPromptArg { name: "thread_id".into(), description: "Thread ID".into(), required: true },
-            ],
+            arguments: vec![McpPromptArg {
+                name: "thread_id".into(),
+                description: "Thread ID".into(),
+                required: true,
+            }],
         },
         McpPromptSpec {
             name: "draft_reply".into(),
             description: "Draft a reply (never auto-sent).".into(),
             arguments: vec![
-                McpPromptArg { name: "thread_id".into(), description: "Thread ID".into(), required: true },
-                McpPromptArg { name: "intent".into(), description: "User intent".into(), required: false },
-                McpPromptArg { name: "tone".into(), description: "Desired tone".into(), required: false },
+                McpPromptArg {
+                    name: "thread_id".into(),
+                    description: "Thread ID".into(),
+                    required: true,
+                },
+                McpPromptArg {
+                    name: "intent".into(),
+                    description: "User intent".into(),
+                    required: false,
+                },
+                McpPromptArg {
+                    name: "tone".into(),
+                    description: "Desired tone".into(),
+                    required: false,
+                },
             ],
         },
         McpPromptSpec {
             name: "find_commitments".into(),
             description: "Extract commitments and action items.".into(),
-            arguments: vec![
-                McpPromptArg { name: "since".into(), description: "ISO date".into(), required: false },
-            ],
+            arguments: vec![McpPromptArg {
+                name: "since".into(),
+                description: "ISO date".into(),
+                required: false,
+            }],
         },
         McpPromptSpec {
             name: "weekly_review".into(),
             description: "Summarise upcoming week mail and calendar commitments.".into(),
-            arguments: vec![
-                McpPromptArg { name: "week_start".into(), description: "ISO date".into(), required: false },
-            ],
+            arguments: vec![McpPromptArg {
+                name: "week_start".into(),
+                description: "ISO date".into(),
+                required: false,
+            }],
         },
         McpPromptSpec {
             name: "schedule_meeting".into(),
             description: "Find free slots and propose meeting options for a thread.".into(),
             arguments: vec![
-                McpPromptArg { name: "thread_id".into(), description: "Thread ID".into(), required: true },
-                McpPromptArg { name: "duration_minutes".into(), description: "Meeting length".into(), required: false },
+                McpPromptArg {
+                    name: "thread_id".into(),
+                    description: "Thread ID".into(),
+                    required: true,
+                },
+                McpPromptArg {
+                    name: "duration_minutes".into(),
+                    description: "Meeting length".into(),
+                    required: false,
+                },
             ],
         },
     ]
@@ -735,7 +769,11 @@ impl<B: McpBackend> McpServer<B> {
 
         if req.method == "initialize" {
             let Some(obj) = params.as_object() else {
-                return JsonRpcResponse::err(id, INVALID_PARAMS, "initialize params must be object");
+                return JsonRpcResponse::err(
+                    id,
+                    INVALID_PARAMS,
+                    "initialize params must be object",
+                );
             };
             let client_ver = obj
                 .get("protocolVersion")
@@ -771,7 +809,11 @@ impl<B: McpBackend> McpServer<B> {
         match req.method.as_str() {
             "tools/list" => {
                 if !self.capabilities.tools {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "tools capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "tools capability not declared",
+                    );
                 }
                 let include_out = version_supports_structured_output(self.negotiated_version);
                 let visible: Vec<Value> = self
@@ -784,16 +826,32 @@ impl<B: McpBackend> McpServer<B> {
             }
             "tools/call" => {
                 if !self.capabilities.tools {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "tools capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "tools capability not declared",
+                    );
                 }
                 let Some(obj) = params.as_object() else {
-                    return JsonRpcResponse::err(id, INVALID_PARAMS, "tools/call params must be object");
+                    return JsonRpcResponse::err(
+                        id,
+                        INVALID_PARAMS,
+                        "tools/call params must be object",
+                    );
                 };
                 let Some(name) = obj.get("name").and_then(Value::as_str) else {
-                    return JsonRpcResponse::err(id, INVALID_PARAMS, "tools/call missing tool name");
+                    return JsonRpcResponse::err(
+                        id,
+                        INVALID_PARAMS,
+                        "tools/call missing tool name",
+                    );
                 };
                 let Some(spec) = self.tools.iter().find(|t| t.name == name).cloned() else {
-                    return JsonRpcResponse::err(id, INVALID_PARAMS, format!("unknown tool `{name}`"));
+                    return JsonRpcResponse::err(
+                        id,
+                        INVALID_PARAMS,
+                        format!("unknown tool `{name}`"),
+                    );
                 };
                 if !self.scope_permits(&spec.required_scope) {
                     return JsonRpcResponse::ok(
@@ -806,7 +864,11 @@ impl<B: McpBackend> McpServer<B> {
                 }
                 let args = obj.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 if !args.is_object() {
-                    return JsonRpcResponse::err(id, INVALID_PARAMS, "tool arguments must be a JSON object");
+                    return JsonRpcResponse::err(
+                        id,
+                        INVALID_PARAMS,
+                        "tool arguments must be a JSON object",
+                    );
                 }
                 // 08 §3.2: Tool errors return `isError: true` in result, NOT JSON-RPC protocol errors.
                 match self.backend.call_tool(name, args) {
@@ -835,13 +897,21 @@ impl<B: McpBackend> McpServer<B> {
             }
             "resources/templates/list" => {
                 if !self.capabilities.resources {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "resources capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "resources capability not declared",
+                    );
                 }
                 JsonRpcResponse::ok(id, json!({ "resourceTemplates": self.resource_templates }))
             }
             "resources/list" => {
                 if !self.capabilities.resources {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "resources capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "resources capability not declared",
+                    );
                 }
                 JsonRpcResponse::ok(
                     id,
@@ -856,7 +926,11 @@ impl<B: McpBackend> McpServer<B> {
             }
             "resources/read" => {
                 if !self.capabilities.resources {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "resources capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "resources capability not declared",
+                    );
                 }
                 let Some(uri) = params.get("uri").and_then(Value::as_str) else {
                     return JsonRpcResponse::err(id, INVALID_PARAMS, "resources/read missing uri");
@@ -877,33 +951,57 @@ impl<B: McpBackend> McpServer<B> {
             }
             "resources/subscribe" => {
                 if !self.capabilities.resources {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "resources capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "resources capability not declared",
+                    );
                 }
                 let Some(uri) = params.get("uri").and_then(Value::as_str) else {
-                    return JsonRpcResponse::err(id, INVALID_PARAMS, "resources/subscribe missing uri");
+                    return JsonRpcResponse::err(
+                        id,
+                        INVALID_PARAMS,
+                        "resources/subscribe missing uri",
+                    );
                 };
                 self.subscribed_uris.insert(uri.to_string());
                 JsonRpcResponse::ok(id, json!({}))
             }
             "resources/unsubscribe" => {
                 if !self.capabilities.resources {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "resources capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "resources capability not declared",
+                    );
                 }
                 let Some(uri) = params.get("uri").and_then(Value::as_str) else {
-                    return JsonRpcResponse::err(id, INVALID_PARAMS, "resources/unsubscribe missing uri");
+                    return JsonRpcResponse::err(
+                        id,
+                        INVALID_PARAMS,
+                        "resources/unsubscribe missing uri",
+                    );
                 };
                 self.subscribed_uris.remove(uri);
                 JsonRpcResponse::ok(id, json!({}))
             }
             "prompts/list" => {
                 if !self.capabilities.prompts {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "prompts capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "prompts capability not declared",
+                    );
                 }
                 JsonRpcResponse::ok(id, json!({ "prompts": self.prompts }))
             }
             "prompts/get" => {
                 if !self.capabilities.prompts {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "prompts capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "prompts capability not declared",
+                    );
                 }
                 let Some(name) = params.get("name").and_then(Value::as_str) else {
                     return JsonRpcResponse::err(id, INVALID_PARAMS, "prompts/get missing name");
@@ -931,28 +1029,38 @@ impl<B: McpBackend> McpServer<B> {
             }
             "logging/setLevel" => {
                 if !self.capabilities.logging {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "logging capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "logging capability not declared",
+                    );
                 }
                 let Some(lvl) = params.get("level").and_then(Value::as_str) else {
-                    return JsonRpcResponse::err(id, INVALID_PARAMS, "logging/setLevel missing level");
+                    return JsonRpcResponse::err(
+                        id,
+                        INVALID_PARAMS,
+                        "logging/setLevel missing level",
+                    );
                 };
                 self.log_level = lvl.to_string();
                 JsonRpcResponse::ok(id, json!({}))
             }
             "completion/complete" => {
                 if !self.capabilities.completions {
-                    return JsonRpcResponse::err(id, METHOD_NOT_FOUND, "completions capability not declared");
+                    return JsonRpcResponse::err(
+                        id,
+                        METHOD_NOT_FOUND,
+                        "completions capability not declared",
+                    );
                 }
                 JsonRpcResponse::ok(
                     id,
                     json!({ "completion": { "values": [], "hasMore": false } }),
                 )
             }
-            other => JsonRpcResponse::err(
-                id,
-                METHOD_NOT_FOUND,
-                format!("method not found: `{other}`"),
-            ),
+            other => {
+                JsonRpcResponse::err(id, METHOD_NOT_FOUND, format!("method not found: `{other}`"))
+            }
         }
     }
 

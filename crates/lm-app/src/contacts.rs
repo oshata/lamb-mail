@@ -114,7 +114,9 @@ pub fn list_contacts(conn: &Connection) -> Result<Vec<ContactInfo>, StoreError> 
     )?;
     for mut c in rows {
         let pairs = addr_stmt
-            .query_map([c.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .query_map([c.id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         for (kind, value) in pairs {
             match kind.as_str() {
@@ -147,7 +149,12 @@ pub fn save_contact(conn: &Connection, input: ContactInput) -> Result<ContactInf
         .filter(|s| !s.is_empty())
         .collect();
 
-    let norm_bday = match input.birthday.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let norm_bday = match input
+        .birthday
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => Some(
             lm_carddav::vcard::normalize_birthday(raw)
                 .ok_or_else(|| "birthday must be YYYY-MM-DD or --MM-DD".to_string())?,
@@ -232,7 +239,9 @@ pub fn save_contact(conn: &Connection, input: ContactInput) -> Result<ContactInf
             .is_some()
         {
             let count: i64 = tx
-                .query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM contacts", [], |r| r.get(0))
+                .query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM contacts", [], |r| {
+                    r.get(0)
+                })
                 .unwrap_or(1);
             format!("{uid}-{count}")
         } else {
@@ -292,7 +301,11 @@ pub fn save_contact(conn: &Connection, input: ContactInput) -> Result<ContactInf
     tx.commit().map_err(|e| e.to_string())?;
 
     let uid: String = conn
-        .query_row("SELECT uid FROM contacts WHERE id = ?1", [contact_id], |r| r.get(0))
+        .query_row(
+            "SELECT uid FROM contacts WHERE id = ?1",
+            [contact_id],
+            |r| r.get(0),
+        )
         .map_err(|e| e.to_string())?;
 
     Ok(ContactInfo {
@@ -390,7 +403,10 @@ pub fn list_previous_recipients(conn: &Connection) -> Result<Vec<PreviousRecipie
     Ok(rows)
 }
 
-pub fn clear_previous_recipients(conn: &Connection, addr: Option<&str>) -> Result<usize, StoreError> {
+pub fn clear_previous_recipients(
+    conn: &Connection,
+    addr: Option<&str>,
+) -> Result<usize, StoreError> {
     let changed = match addr.map(str::trim).filter(|s| !s.is_empty()) {
         Some(a) => conn.execute(
             "DELETE FROM previous_recipients WHERE LOWER(addr) = LOWER(?1)",
@@ -444,22 +460,20 @@ pub fn suggest_recipients(
                     last_used_utc: None,
                 });
             }
-            for json_opt in [to_json, cc_json] {
-                if let Some(raw) = json_opt {
-                    if let Ok(list) = serde_json::from_str::<Vec<PartyJson>>(&raw) {
-                        for p in list {
-                            if !p.addr.trim().is_empty() {
-                                candidates.push(CandidateInput {
-                                    addr: p.addr,
-                                    name: p.name,
-                                    organization: None,
-                                    source: RecipientSource::PreviousRecipient,
-                                    is_vip: false,
-                                    in_same_thread: true,
-                                    send_count: 1,
-                                    last_used_utc: None,
-                                });
-                            }
+            for raw in [to_json, cc_json].into_iter().flatten() {
+                if let Ok(list) = serde_json::from_str::<Vec<PartyJson>>(&raw) {
+                    for p in list {
+                        if !p.addr.trim().is_empty() {
+                            candidates.push(CandidateInput {
+                                addr: p.addr,
+                                name: p.name,
+                                organization: None,
+                                source: RecipientSource::PreviousRecipient,
+                                is_vip: false,
+                                in_same_thread: true,
+                                send_count: 1,
+                                last_used_utc: None,
+                            });
                         }
                     }
                 }
@@ -496,9 +510,8 @@ pub fn suggest_recipients(
     }
 
     // 3. Previous recipients (`source_weight = 0.6`, recency + send_count)
-    let mut pstmt = conn.prepare(
-        "SELECT addr, name, send_count, last_used FROM previous_recipients",
-    )?;
+    let mut pstmt =
+        conn.prepare("SELECT addr, name, send_count, last_used FROM previous_recipients")?;
     for row in pstmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -571,7 +584,11 @@ mod tests {
 
         // Inject X-CUSTOM-CARD property directly into raw_vcard, then update via save_contact.
         let raw: String = conn
-            .query_row("SELECT raw_vcard FROM contacts WHERE id = ?1", [saved.id], |r| r.get(0))
+            .query_row(
+                "SELECT raw_vcard FROM contacts WHERE id = ?1",
+                [saved.id],
+                |r| r.get(0),
+            )
             .unwrap();
         let with_x = raw.replace("END:VCARD", "X-CUSTOM-CARD:keep-me\r\nEND:VCARD");
         conn.execute(
@@ -599,7 +616,11 @@ mod tests {
         assert_eq!(updated.birthday.as_deref(), Some("--05-14"));
 
         let raw_after: String = conn
-            .query_row("SELECT raw_vcard FROM contacts WHERE id = ?1", [saved.id], |r| r.get(0))
+            .query_row(
+                "SELECT raw_vcard FROM contacts WHERE id = ?1",
+                [saved.id],
+                |r| r.get(0),
+            )
             .unwrap();
         assert!(
             raw_after.contains("X-CUSTOM-CARD:keep-me"),
@@ -669,9 +690,14 @@ mod tests {
             "same-thread participant must rank first above VIP"
         );
         assert!(ranked[0].in_thread);
-        assert!(ranked.iter().any(|r| r.addr == "vip@example.test" && r.is_vip));
+        assert!(ranked
+            .iter()
+            .any(|r| r.addr == "vip@example.test" && r.is_vip));
 
-        assert_eq!(clear_previous_recipients(conn, Some("typo@example.test")).unwrap(), 1);
+        assert_eq!(
+            clear_previous_recipients(conn, Some("typo@example.test")).unwrap(),
+            1
+        );
         assert_eq!(list_previous_recipients(conn).unwrap().len(), 1);
         assert_eq!(clear_previous_recipients(conn, None).unwrap(), 1);
         assert!(list_previous_recipients(conn).unwrap().is_empty());

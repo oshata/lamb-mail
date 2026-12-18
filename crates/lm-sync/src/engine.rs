@@ -1410,7 +1410,12 @@ mod tests {
             &mut e,
             vec![(
                 1,
-                vec![server_fault(), server_fault(), server_fault(), server_fault()],
+                vec![
+                    server_fault(),
+                    server_fault(),
+                    server_fault(),
+                    server_fault(),
+                ],
             )],
             4,
         );

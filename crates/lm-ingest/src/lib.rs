@@ -113,7 +113,6 @@ impl std::ops::Deref for Scope<'_> {
     }
 }
 
-
 // ---------------------------------------------------------------------------
 // Slots
 // ---------------------------------------------------------------------------
@@ -650,11 +649,7 @@ impl Ingestor {
 /// a row inserted *behind* the recompute's cursor is still correct. Recomputing
 /// the key here instead would produce a row keyed under the live collation in a
 /// slot the recompute has already passed.
-fn insert_membership(
-    tx: &Connection,
-    message_id: i64,
-    mailbox_id: i64,
-) -> Result<(), IngestError> {
+fn insert_membership(tx: &Connection, message_id: i64, mailbox_id: i64) -> Result<(), IngestError> {
     let n = tx.execute(
         "INSERT INTO message_mailboxes
            (message_id, mailbox_id, sender_sort_key_a, sender_sort_key_b,
@@ -2399,9 +2394,17 @@ mod tests {
         // lines, tab-separated, doubled spaces, no brackets at all, and the
         // comma-mangled form that neither tokeniser can rescue.
         let rows: &[(&str, Option<&str>, Option<&str>)] = &[
-            ("a@e.example", Some("<r1@e.example> <r2@e.example>"), Some("r2@e.example")),
+            (
+                "a@e.example",
+                Some("<r1@e.example> <r2@e.example>"),
+                Some("r2@e.example"),
+            ),
             ("b@e.example", Some("<r1@e.example>\t<r3@e.example>"), None),
-            ("c@e.example", Some("<r4@e.example>  <r5@e.example>"), Some("<r4@e.example>")),
+            (
+                "c@e.example",
+                Some("<r4@e.example>  <r5@e.example>"),
+                Some("<r4@e.example>"),
+            ),
             ("d@e.example", Some("r6@e.example"), None),
             ("e@e.example", Some("<r7@e.example>,<r8@e.example>"), None),
             ("f@e.example", None, None),
@@ -2432,7 +2435,9 @@ mod tests {
             let id = i as i64 + 1;
             let mut stmt = s
                 .conn()
-                .prepare("SELECT ref_msgid FROM message_refs WHERE message_id = ?1 ORDER BY ref_msgid")
+                .prepare(
+                    "SELECT ref_msgid FROM message_refs WHERE message_id = ?1 ORDER BY ref_msgid",
+                )
                 .unwrap();
             let from_sql: Vec<String> = stmt
                 .query_map(params![id], |r| r.get::<_, String>(0))
@@ -2520,7 +2525,10 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(left, 0, "ON DELETE CASCADE did not fire — is foreign_keys ON?");
+        assert_eq!(
+            left, 0,
+            "ON DELETE CASCADE did not fire — is foreign_keys ON?"
+        );
     }
 
     #[test]

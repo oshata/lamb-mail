@@ -577,7 +577,15 @@ mod tests {
         let task = store.into_writer(8);
         let w = task.handle();
 
-        for bogus in ["", "tls", "ssl", "none", "cleartext", "plaintext", "STARTTLS"] {
+        for bogus in [
+            "",
+            "tls",
+            "ssl",
+            "none",
+            "cleartext",
+            "plaintext",
+            "STARTTLS",
+        ] {
             let req = SetupRequest {
                 email: "someone@example.test".into(),
                 display_name: None,

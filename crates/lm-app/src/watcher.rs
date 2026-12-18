@@ -188,7 +188,11 @@ mod tests {
     fn a_watcher_that_never_started_gives_its_reservation_back() {
         let _g = locked_for_test();
         let r: Result<(), &str> = reserve_then_start(1, |_ticket| Err("could not start thread"));
-        assert_eq!(r, Err("could not start thread"), "the error must reach the caller");
+        assert_eq!(
+            r,
+            Err("could not start thread"),
+            "the error must reach the caller"
+        );
         assert!(
             !reserved(1),
             "a watcher that never started kept its account's pool tightened"
@@ -208,7 +212,10 @@ mod tests {
             Ok(())
         });
         assert_eq!(r, Ok(()));
-        assert!(reserved(1), "a running watcher's reservation was given away");
+        assert!(
+            reserved(1),
+            "a running watcher's reservation was given away"
+        );
         drop(held);
         assert!(!reserved(1), "and it comes back when the watcher ends");
     }
@@ -314,9 +321,7 @@ fn supervise(account: Account, d: WatchDeps) {
             use lm_sync::driver::StoreAccess as _;
             inbox_id = d
                 .store
-                .read(move |c| {
-                    lm_sync::driver::mailbox_id(c, aid, WATCHED)
-                })
+                .read(move |c| lm_sync::driver::mailbox_id(c, aid, WATCHED))
                 .ok()
                 .flatten();
         }
@@ -449,7 +454,11 @@ fn supervise(account: Account, d: WatchDeps) {
 /// that keeps the original constraint intact: "an IDLE wake must cost no store
 /// access". Once known it is never called again, and while unknown a push is
 /// already the rare event.
-fn push_target(t: Target, cached: &mut Option<i64>, resolve: impl FnOnce() -> Option<i64>) -> Target {
+fn push_target(
+    t: Target,
+    cached: &mut Option<i64>,
+    resolve: impl FnOnce() -> Option<i64>,
+) -> Target {
     if cached.is_none() {
         *cached = resolve();
     }

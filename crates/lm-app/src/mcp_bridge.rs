@@ -53,8 +53,7 @@ impl<'a> McpBackend for StoreMcpBackend<'a> {
                     .and_then(Value::as_i64)
                     .unwrap_or(20)
                     .clamp(1, 50);
-                let page = crate::search::page(conn, query, limit, 0)
-                    .map_err(|e| e.to_string())?;
+                let page = crate::search::page(conn, query, limit, 0).map_err(|e| e.to_string())?;
                 let rows: Vec<Value> = page
                     .page
                     .rows
@@ -102,7 +101,11 @@ impl<'a> McpBackend for StoreMcpBackend<'a> {
                 })
             }
             "mail_list_unread" => {
-                let limit = args.get("limit").and_then(Value::as_i64).unwrap_or(20).clamp(1, 50);
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(20)
+                    .clamp(1, 50);
                 let mut stmt = conn
                     .prepare(
                         "SELECT id, COALESCE(subject, ''), COALESCE(sender_display, ''), date_received
@@ -128,7 +131,11 @@ impl<'a> McpBackend for StoreMcpBackend<'a> {
                 })
             }
             "mail_get_message" | "mail_get_thread" => {
-                let key = if name == "mail_get_message" { "message_id" } else { "thread_id" };
+                let key = if name == "mail_get_message" {
+                    "message_id"
+                } else {
+                    "thread_id"
+                };
                 let id = args
                     .get(key)
                     .and_then(Value::as_i64)
@@ -240,7 +247,9 @@ impl<'a> McpBackend for StoreMcpBackend<'a> {
             return Ok(serde_json::to_string_pretty(&list).unwrap_or_default());
         }
         if let Some(id_str) = uri.strip_prefix("lmmail://message/") {
-            let id: i64 = id_str.parse().map_err(|_| "invalid message id".to_string())?;
+            let id: i64 = id_str
+                .parse()
+                .map_err(|_| "invalid message id".to_string())?;
             let text: String = conn
                 .query_row(
                     "SELECT COALESCE(subject, '') || '\n\n' || COALESCE(fts_body, preview, '') FROM messages WHERE id = ?1",

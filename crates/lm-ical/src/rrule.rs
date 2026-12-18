@@ -128,8 +128,8 @@ fn parse_byday(tok: &str) -> Result<ByDay, RRuleError> {
         return Err(RRuleError(format!("invalid BYDAY token: {tok:?}")));
     }
     let (ord_str, wd_str) = s.split_at(s.len() - 2);
-    let weekday =
-        Weekday::parse(wd_str).ok_or_else(|| RRuleError(format!("invalid BYDAY weekday: {tok:?}")))?;
+    let weekday = Weekday::parse(wd_str)
+        .ok_or_else(|| RRuleError(format!("invalid BYDAY weekday: {tok:?}")))?;
     let ordinal = if ord_str.is_empty() {
         None
     } else {
@@ -324,7 +324,9 @@ pub fn parse_rrule(raw: &str) -> Result<RRule, RRuleError> {
 
     let freq = freq.ok_or_else(|| RRuleError("RRULE missing FREQ".into()))?;
     if count.is_some() && until.is_some() {
-        return Err(RRuleError("RRULE cannot specify both COUNT and UNTIL".into()));
+        return Err(RRuleError(
+            "RRULE cannot specify both COUNT and UNTIL".into(),
+        ));
     }
     if !bysetpos.is_empty()
         && bysecond.is_empty()
@@ -520,11 +522,7 @@ fn filter_bymonth_and_bymonthday(dates: Vec<Date>, rule: &RRule) -> Vec<Date> {
         .collect()
 }
 
-fn expand_times_for_dates(
-    mut dates: Vec<Date>,
-    base_dt: DateTime,
-    rule: &RRule,
-) -> Vec<DateTime> {
+fn expand_times_for_dates(mut dates: Vec<Date>, base_dt: DateTime, rule: &RRule) -> Vec<DateTime> {
     dates.sort();
     dates.dedup();
     let mut hours: Vec<i8> = if rule.byhour.is_empty() {
@@ -752,7 +750,13 @@ fn daily_candidates(day: Date, start_dt: DateTime, rule: &RRule) -> Vec<DateTime
     expand_times_for_dates(dates, start_dt, rule)
 }
 
-fn matches_subday_filters(dt: DateTime, rule: &RRule, check_hour: bool, check_min: bool, check_sec: bool) -> bool {
+fn matches_subday_filters(
+    dt: DateTime,
+    rule: &RRule,
+    check_hour: bool,
+    check_min: bool,
+    check_sec: bool,
+) -> bool {
     if !rule.bymonth.is_empty() && !rule.bymonth.contains(&(dt.month() as u8)) {
         return false;
     }
@@ -793,8 +797,16 @@ fn local_dt_of(val: &DateTimeValue, default_tz: &TimeZone) -> (DateTime, TimeZon
     }
 }
 
-fn dt_to_utc(dt: DateTime, event_tz: &TimeZone, is_utc_mode: bool) -> Result<Timestamp, RRuleError> {
-    let tz = if is_utc_mode { &TimeZone::UTC } else { event_tz };
+fn dt_to_utc(
+    dt: DateTime,
+    event_tz: &TimeZone,
+    is_utc_mode: bool,
+) -> Result<Timestamp, RRuleError> {
+    let tz = if is_utc_mode {
+        &TimeZone::UTC
+    } else {
+        event_tz
+    };
     tz.to_ambiguous_zoned(dt)
         .compatible()
         .map(|z| z.timestamp())
@@ -839,33 +851,30 @@ fn expand_rrule_timestamps(
     let mut emitted_count: u32 = 0;
     let mut empty_periods: usize = 0;
 
-    let accept_candidate = |cand_dt: DateTime,
-                            cand_ts: Timestamp,
-                            out: &mut Vec<i64>,
-                            emitted: &mut u32|
-     -> bool {
-        if cand_ts < start_ts && cand_dt < start_dt {
-            return true;
-        }
-        if let Some(u) = until_ts {
-            if cand_ts > u {
+    let accept_candidate =
+        |cand_dt: DateTime, cand_ts: Timestamp, out: &mut Vec<i64>, emitted: &mut u32| -> bool {
+            if cand_ts < start_ts && cand_dt < start_dt {
+                return true;
+            }
+            if let Some(u) = until_ts {
+                if cand_ts > u {
+                    return false;
+                }
+            }
+            if let Some(c) = rule.count {
+                if *emitted >= c {
+                    return false;
+                }
+            } else if cand_ts > hard_end_ts {
                 return false;
             }
-        }
-        if let Some(c) = rule.count {
-            if *emitted >= c {
+            if out.len() >= MAX_INSTANCES {
                 return false;
             }
-        } else if cand_ts > hard_end_ts {
-            return false;
-        }
-        if out.len() >= MAX_INSTANCES {
-            return false;
-        }
-        *emitted += 1;
-        out.push(cand_ts.as_second());
-        true
-    };
+            *emitted += 1;
+            out.push(cand_ts.as_second());
+            true
+        };
 
     match rule.freq {
         Freq::Yearly => {
@@ -903,7 +912,8 @@ fn expand_rrule_timestamps(
             }
         }
         Freq::Monthly => {
-            let mut total_months: i32 = i32::from(start_dt.year()) * 12 + i32::from(start_dt.month() - 1);
+            let mut total_months: i32 =
+                i32::from(start_dt.year()) * 12 + i32::from(start_dt.month() - 1);
             loop {
                 let year_i32 = total_months.div_euclid(12);
                 if year_i32 > 9999 {
@@ -943,7 +953,8 @@ fn expand_rrule_timestamps(
             }
         }
         Freq::Weekly => {
-            let offset_back = (Weekday::from_date(start_dt.date()).mon0() - rule.wkst.mon0()).rem_euclid(7);
+            let offset_back =
+                (Weekday::from_date(start_dt.date()).mon0() - rule.wkst.mon0()).rem_euclid(7);
             let mut week_start = add_days(start_dt.date(), -i64::from(offset_back))
                 .ok_or_else(|| RRuleError("week start date overflow".into()))?;
             loop {
@@ -1024,7 +1035,11 @@ fn expand_rrule_timestamps(
                 if out.len() >= MAX_INSTANCES {
                     break;
                 }
-                let tz = if is_utc_mode { &TimeZone::UTC } else { &event_tz };
+                let tz = if is_utc_mode {
+                    &TimeZone::UTC
+                } else {
+                    &event_tz
+                };
                 let cur_dt = cur_ts.to_zoned(tz.clone()).datetime();
                 if matches_subday_filters(
                     cur_dt,
@@ -1100,14 +1115,18 @@ pub fn expand_event(
     }
 
     for rdate in &master.rdates {
-        let rts = to_utc_timestamp(rdate, &event_tz).map_err(RRuleError)?.as_second();
+        let rts = to_utc_timestamp(rdate, &event_tz)
+            .map_err(RRuleError)?
+            .as_second();
         instances
             .entry(rts)
             .or_insert_with(|| make_occ(master, rts, master_dur, false));
     }
 
     for exdate in &master.exdates {
-        let ex_ts = to_utc_timestamp(exdate, &event_tz).map_err(RRuleError)?.as_second();
+        let ex_ts = to_utc_timestamp(exdate, &event_tz)
+            .map_err(RRuleError)?
+            .as_second();
         if exdate.is_all_day() || master.start.is_all_day() {
             let ex_d = Timestamp::from_second(ex_ts)
                 .map_err(|e| RRuleError(e.to_string()))?

@@ -349,7 +349,11 @@ mod ceiling_tests {
             ..WatchLimits::default()
         };
         assert_eq!(l.pool_ceiling(1), None, "1 - 1 leaves nothing to sync with");
-        assert_eq!(l.pool_ceiling(2), Some(1), "1 slot is thin but it is not zero");
+        assert_eq!(
+            l.pool_ceiling(2),
+            Some(1),
+            "1 slot is thin but it is not zero"
+        );
     }
 
     #[test]

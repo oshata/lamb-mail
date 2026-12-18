@@ -26,7 +26,11 @@ pub fn build_anthropic_request_json(req: &GenerateRequest) -> Result<Value, Prov
             "Anthropic Messages request requires at least one turn".into(),
         ));
     }
-    if req.messages.last().is_some_and(|t| t.role == Role::Assistant) {
+    if req
+        .messages
+        .last()
+        .is_some_and(|t| t.role == Role::Assistant)
+    {
         return Err(ProviderError::InvalidRequest(
             "assistant prefill is forbidden on Anthropic Messages API".into(),
         ));

@@ -193,7 +193,10 @@ struct BookDraft {
     supports_v3: bool,
 }
 
-pub fn parse_addressbooks(xml: &str, base_url: &str) -> Result<Vec<AddressBookCollection>, CardDavError> {
+pub fn parse_addressbooks(
+    xml: &str,
+    base_url: &str,
+) -> Result<Vec<AddressBookCollection>, CardDavError> {
     let mut r = quick_xml::Reader::from_str(xml);
     r.config_mut().trim_text(false);
     let mut buf = Vec::new();
@@ -206,7 +209,9 @@ pub fn parse_addressbooks(xml: &str, base_url: &str) -> Result<Vec<AddressBookCo
         match r.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
                 let local = e.name().local_name().as_ref().to_vec();
-                if local.as_slice() == b"response" && stack.iter().all(|s| s.as_slice() != b"response") {
+                if local.as_slice() == b"response"
+                    && stack.iter().all(|s| s.as_slice() != b"response")
+                {
                     cur = Some(BookDraft::default());
                 } else if let Some(ref mut d) = cur {
                     if local.as_slice() == b"addressbook"
@@ -216,7 +221,9 @@ pub fn parse_addressbooks(xml: &str, base_url: &str) -> Result<Vec<AddressBookCo
                     } else if local.as_slice() == b"current-user-privilege-set" {
                         d.has_privilege_set = true;
                     } else if matches!(local.as_slice(), b"write" | b"write-content" | b"all")
-                        && stack.iter().any(|s| s.as_slice() == b"current-user-privilege-set")
+                        && stack
+                            .iter()
+                            .any(|s| s.as_slice() == b"current-user-privilege-set")
                     {
                         d.has_privilege_set = true;
                         d.can_write = true;
@@ -244,7 +251,9 @@ pub fn parse_addressbooks(xml: &str, base_url: &str) -> Result<Vec<AddressBookCo
                     {
                         d.is_book = true;
                     } else if matches!(local.as_slice(), b"write" | b"write-content" | b"all")
-                        && stack.iter().any(|s| s.as_slice() == b"current-user-privilege-set")
+                        && stack
+                            .iter()
+                            .any(|s| s.as_slice() == b"current-user-privilege-set")
                     {
                         d.has_privilege_set = true;
                         d.can_write = true;
@@ -385,7 +394,9 @@ pub fn parse_sync_collection(xml: &str, http_status: u16) -> Result<SyncDelta, C
                     }
                     b"href" => {
                         if let Some(ref mut d) = resp {
-                            if stack.last().map(Vec::as_slice) == Some(b"response") && d.href.is_empty() {
+                            if stack.last().map(Vec::as_slice) == Some(b"response")
+                                && d.href.is_empty()
+                            {
                                 d.href = v.to_string();
                             }
                         }
@@ -492,7 +503,9 @@ pub fn parse_multiget(xml: &str) -> Result<Vec<RemoteVCardResource>, CardDavErro
                 match popped.as_slice() {
                     b"href" => {
                         if let Some(ref mut d) = resp {
-                            if stack.last().map(Vec::as_slice) == Some(b"response") && d.href.is_empty() {
+                            if stack.last().map(Vec::as_slice) == Some(b"response")
+                                && d.href.is_empty()
+                            {
                                 d.href = v.to_string();
                             }
                         }

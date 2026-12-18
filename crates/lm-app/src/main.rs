@@ -1924,7 +1924,6 @@ async fn smart_mailboxes(
         .map_err(|e| e.to_string())
 }
 
-
 /// Compose a message and put it on the queue — 04 §7's `compose → validate →
 /// enqueue`.
 ///
@@ -1942,8 +1941,8 @@ async fn prepare_compose(
     message_id: i64,
     mode: String,
 ) -> Result<Option<compose::ComposeSeed>, String> {
-    let parsed_mode = compose::ReplyMode::parse(&mode)
-        .ok_or_else(|| format!("unknown compose mode: {mode}"))?;
+    let parsed_mode =
+        compose::ReplyMode::parse(&mode).ok_or_else(|| format!("unknown compose mode: {mode}"))?;
     let blobs = state.blobs.clone();
     let token = tokio_util::sync::CancellationToken::new();
     state
@@ -2045,7 +2044,8 @@ async fn compose_and_queue(
     let id = state
         .writer
         .write(move |conn| {
-            match submit::enqueue_submission_held(conn, account_id, &env, &message, None, now, hold) {
+            match submit::enqueue_submission_held(conn, account_id, &env, &message, None, now, hold)
+            {
                 Ok(o) => {
                     let _ = contacts::record_previous_recipients(conn, &prev_recipients, now);
                     Ok(Ok(o.id))
@@ -2101,11 +2101,9 @@ async fn save_draft(
         .write(move |conn| {
             use rusqlite::OptionalExtension;
             let exists: Option<i64> = conn
-                .query_row(
-                    "SELECT id FROM accounts WHERE id = ?1",
-                    [account_id],
-                    |r| r.get(0),
-                )
+                .query_row("SELECT id FROM accounts WHERE id = ?1", [account_id], |r| {
+                    r.get(0)
+                })
                 .optional()?;
             if exists.is_none() {
                 return Ok(Err::<(i64, Option<i64>), String>(format!(
@@ -2228,7 +2226,6 @@ async fn open_attachment(
     Ok(saved)
 }
 
-
 /// Mark a message read — 04 §8's `SetFlags`, from the reading pane.
 ///
 /// ⚠⚠ THE LOCAL BIT AND THE QUEUE ROW, in that order. The list re-renders from
@@ -2250,9 +2247,7 @@ async fn mark_message_read(
         .unwrap_or(0);
     let queued = state
         .writer
-        .write(move |conn| {
-            imap_ops::mark_read(conn, message_id, mailbox_id, now).map_err(Into::into)
-        })
+        .write(move |conn| imap_ops::mark_read(conn, message_id, mailbox_id, now))
         .await
         // ⚠⚠ LOUD, because the CALLER deliberately ignores this. `App.tsx`
         // fires this and drops the result so a failure cannot stop the message
@@ -2447,10 +2442,7 @@ async fn save_rule(
 }
 
 #[tauri::command]
-async fn delete_rule(
-    state: tauri::State<'_, StoreHandles>,
-    rule_id: i64,
-) -> Result<bool, String> {
+async fn delete_rule(state: tauri::State<'_, StoreHandles>, rule_id: i64) -> Result<bool, String> {
     state
         .writer
         .write(move |conn| Ok(rules::delete_rule(conn, rule_id)))
@@ -2575,7 +2567,9 @@ async fn list_occurrences(
     let token = tokio_util::sync::CancellationToken::new();
     state
         .reader
-        .read(&token, move |conn| Ok(calendar::list_occurrences(conn, start_utc, end_utc)))
+        .read(&token, move |conn| {
+            Ok(calendar::list_occurrences(conn, start_utc, end_utc))
+        })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2594,10 +2588,7 @@ async fn save_event(
 }
 
 #[tauri::command]
-async fn delete_event(
-    state: tauri::State<'_, StoreHandles>,
-    event_id: i64,
-) -> Result<(), String> {
+async fn delete_event(state: tauri::State<'_, StoreHandles>, event_id: i64) -> Result<(), String> {
     state
         .writer
         .write(move |conn| Ok(calendar::delete_event(conn, event_id)))
@@ -2636,7 +2627,9 @@ async fn message_imip(
     let blobs = state.blobs.clone();
     state
         .reader
-        .read(&token, move |conn| Ok(calendar::message_imip(conn, &blobs, message_id)))
+        .read(&token, move |conn| {
+            Ok(calendar::message_imip(conn, &blobs, message_id))
+        })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2651,7 +2644,11 @@ async fn respond_imip(
     let blobs = state.blobs.clone();
     let out = state
         .writer
-        .write(move |conn| Ok(calendar::respond_imip(conn, &blobs, message_id, &partstat, now)))
+        .write(move |conn| {
+            Ok(calendar::respond_imip(
+                conn, &blobs, message_id, &partstat, now,
+            ))
+        })
         .await
         .map_err(|e| e.to_string())??;
     if out.queued_op_id.is_some() {
@@ -2739,9 +2736,7 @@ async fn clear_previous_recipients(
 }
 
 #[tauri::command]
-async fn get_ai_settings(
-    state: tauri::State<'_, StoreHandles>,
-) -> Result<ai::AiSettings, String> {
+async fn get_ai_settings(state: tauri::State<'_, StoreHandles>) -> Result<ai::AiSettings, String> {
     let token = tokio_util::sync::CancellationToken::new();
     state
         .reader
@@ -2799,9 +2794,7 @@ async fn delete_provider_profile(
 }
 
 #[tauri::command]
-async fn get_ai_usage(
-    state: tauri::State<'_, StoreHandles>,
-) -> Result<ai::UsageSummary, String> {
+async fn get_ai_usage(state: tauri::State<'_, StoreHandles>) -> Result<ai::UsageSummary, String> {
     let now = unix_now();
     let token = tokio_util::sync::CancellationToken::new();
     state
@@ -2911,7 +2904,9 @@ async fn list_automation_templates(
     let token = tokio_util::sync::CancellationToken::new();
     state
         .reader
-        .read(&token, move |conn| Ok(automation::list_automation_templates(conn, now)))
+        .read(&token, move |conn| {
+            Ok(automation::list_automation_templates(conn, now))
+        })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2961,7 +2956,13 @@ async fn install_automation_template(
     let now = unix_now();
     state
         .writer
-        .write(move |conn| Ok(automation::install_automation_template(conn, &template_id, now)))
+        .write(move |conn| {
+            Ok(automation::install_automation_template(
+                conn,
+                &template_id,
+                now,
+            ))
+        })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -3001,7 +3002,11 @@ async fn list_automation_runs(
     state
         .reader
         .read(&token, move |conn| {
-            Ok(automation::list_automation_runs(conn, automation_id, limit.unwrap_or(50)))
+            Ok(automation::list_automation_runs(
+                conn,
+                automation_id,
+                limit.unwrap_or(50),
+            ))
         })
         .await
         .map_err(|e| e.to_string())?
@@ -3028,7 +3033,14 @@ async fn decide_approval(
     let now = unix_now();
     state
         .writer
-        .write(move |conn| Ok(automation::decide_approval(conn, &approval_id, &decision, now)))
+        .write(move |conn| {
+            Ok(automation::decide_approval(
+                conn,
+                &approval_id,
+                &decision,
+                now,
+            ))
+        })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -3063,7 +3075,9 @@ async fn export_audit_log(
     let token = tokio_util::sync::CancellationToken::new();
     state
         .reader
-        .read(&token, move |conn| Ok(automation::export_audit_log(conn, &format)))
+        .read(&token, move |conn| {
+            Ok(automation::export_audit_log(conn, &format))
+        })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -3172,9 +3186,7 @@ async fn import_thunderbird_profile(
 }
 
 #[tauri::command]
-async fn export_contacts_vcard(
-    state: tauri::State<'_, StoreHandles>,
-) -> Result<String, String> {
+async fn export_contacts_vcard(state: tauri::State<'_, StoreHandles>) -> Result<String, String> {
     let token = tokio_util::sync::CancellationToken::new();
     state
         .reader
@@ -3198,7 +3210,10 @@ async fn import_contacts_vcard(
 #[tauri::command]
 async fn get_desktop_integration_status() -> Result<updater::DesktopIntegrationStatusDto, String> {
     let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("lm-mail"));
-    Ok(updater::desktop_integration_status(&resolve_xdg_data_home(), &exe))
+    Ok(updater::desktop_integration_status(
+        &resolve_xdg_data_home(),
+        &exe,
+    ))
 }
 
 #[tauri::command]
@@ -3212,9 +3227,11 @@ async fn check_for_updates(
     state: tauri::State<'_, StoreHandles>,
 ) -> Result<updater::UpdateCheckResultDto, String> {
     let token = tokio_util::sync::CancellationToken::new();
-    let target_dir = std::env::var("APPIMAGE")
-        .ok()
-        .and_then(|s| std::path::PathBuf::from(s).parent().map(std::path::PathBuf::from));
+    let target_dir = std::env::var("APPIMAGE").ok().and_then(|s| {
+        std::path::PathBuf::from(s)
+            .parent()
+            .map(std::path::PathBuf::from)
+    });
     state
         .reader
         .read(&token, move |conn| {
@@ -3580,9 +3597,7 @@ fn frame_report(
     // does not say whose fault it was.
     // ⚠ `ceiling=8` is printed beside the measurement so a reader comparing them
     // does not have to remember which budget this one is.
-    println!(
-        "NFR2_LIST commits={list_commits} p95={list_p95}ms worst={list_worst}ms ceiling=8ms"
-    );
+    println!("NFR2_LIST commits={list_commits} p95={list_p95}ms worst={list_worst}ms ceiling=8ms");
 }
 
 #[tauri::command]
@@ -3629,7 +3644,9 @@ async fn set_account_enabled(
         .unwrap_or(0);
     tokio::task::spawn_blocking(move || {
         writer
-            .write_blocking(move |conn| Ok(lm_sync::setup::set_enabled(conn, account_id, enabled, now)))
+            .write_blocking(move |conn| {
+                Ok(lm_sync::setup::set_enabled(conn, account_id, enabled, now))
+            })
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
 
@@ -4234,7 +4251,11 @@ fn main() {
         // ⚠ `[127.0.0.1]` as the EHLO name: an address literal is always valid,
         // where a hostname this machine cannot prove is one some submission
         // servers reject.
-        submit::start_or_restart(h.reader.clone(), h.writer.clone(), "[127.0.0.1]".to_string());
+        submit::start_or_restart(
+            h.reader.clone(),
+            h.writer.clone(),
+            "[127.0.0.1]".to_string(),
+        );
     }
 
     stamp("sync engine started");
@@ -5297,7 +5318,11 @@ mod window_capability_tests {
             );
         }
         assert!(
-            csp.contains(&format!("frame-src 'self' {}: {}:", lm_sanitize::BODY_SCHEME, lm_sanitize::LINK_SCHEME)),
+            csp.contains(&format!(
+                "frame-src 'self' {}: {}:",
+                lm_sanitize::BODY_SCHEME,
+                lm_sanitize::LINK_SCHEME
+            )),
             "a link click NAVIGATES the body frame to {}:, and frame-src is what \
              permits it. Without it layer 6 never runs and nothing reports why: {csp}",
             lm_sanitize::LINK_SCHEME

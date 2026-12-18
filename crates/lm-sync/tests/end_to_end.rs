@@ -1288,7 +1288,10 @@ fn a_pass_that_fails_before_saving_its_state_stores_nothing() {
     .expect("trigger");
 
     let failed = lm_sync::driver::apply_pass(conn, &b, 1, &plan_after(conn), &pass, 1_787_000_000);
-    assert!(failed.is_err(), "the pass must fail — otherwise this proves nothing");
+    assert!(
+        failed.is_err(),
+        "the pass must fail — otherwise this proves nothing"
+    );
     assert_eq!(
         count(conn, "SELECT COUNT(*) FROM messages"),
         0,
@@ -1297,7 +1300,8 @@ fn a_pass_that_fails_before_saving_its_state_stores_nothing() {
     );
 
     // The retry, once whatever failed has stopped failing.
-    conn.execute_batch("DROP TRIGGER no_state_save;").expect("drop");
+    conn.execute_batch("DROP TRIGGER no_state_save;")
+        .expect("drop");
     lm_sync::driver::apply_pass(conn, &b, 1, &plan_after(conn), &pass, 1_787_000_100)
         .expect("the retry succeeds");
     let stored = count(conn, "SELECT COUNT(*) FROM messages");

@@ -47,15 +47,25 @@ impl<'a> CardDavClient<'a> {
             .map_err(|e| CardDavError::Url(e.to_string()))?
             .to_string();
 
-        let h0 = self.build_headers(&[("Depth", "0"), ("Content-Type", "application/xml; charset=utf-8")]);
-        let r = self
-            .http
-            .dav_request(DavMethod::Propfind, &well_known, &h0, Some(propfind_principal_xml()))?;
+        let h0 = self.build_headers(&[
+            ("Depth", "0"),
+            ("Content-Type", "application/xml; charset=utf-8"),
+        ]);
+        let r = self.http.dav_request(
+            DavMethod::Propfind,
+            &well_known,
+            &h0,
+            Some(propfind_principal_xml()),
+        )?;
         let probe = if (200..300).contains(&r.status) {
             r
         } else {
-            self.http
-                .dav_request(DavMethod::Propfind, base_url, &h0, Some(propfind_principal_xml()))?
+            self.http.dav_request(
+                DavMethod::Propfind,
+                base_url,
+                &h0,
+                Some(propfind_principal_xml()),
+            )?
         };
         Self::check_status(probe.status, &probe.body)?;
         let principal_url = parse_principal_href(&probe.body)
@@ -73,7 +83,10 @@ impl<'a> CardDavClient<'a> {
             .map(|h| resolve_href(&principal_url, &h))
             .unwrap_or(principal_url);
 
-        let h1 = self.build_headers(&[("Depth", "1"), ("Content-Type", "application/xml; charset=utf-8")]);
+        let h1 = self.build_headers(&[
+            ("Depth", "1"),
+            ("Content-Type", "application/xml; charset=utf-8"),
+        ]);
         let books = self.http.dav_request(
             DavMethod::Propfind,
             &home_url,
@@ -166,8 +179,14 @@ mod tests {
         assert!(serialized.contains("FN:Alice Updated"));
         assert!(serialized.contains("X-CUSTOM-TAG:keep-me"));
 
-        assert_eq!(normalize_birthday("19900514").as_deref(), Some("1990-05-14"));
-        assert_eq!(normalize_birthday("1990-05-14").as_deref(), Some("1990-05-14"));
+        assert_eq!(
+            normalize_birthday("19900514").as_deref(),
+            Some("1990-05-14")
+        );
+        assert_eq!(
+            normalize_birthday("1990-05-14").as_deref(),
+            Some("1990-05-14")
+        );
         assert_eq!(normalize_birthday("--0514").as_deref(), Some("--05-14"));
         assert_eq!(normalize_birthday("--05-14").as_deref(), Some("--05-14"));
     }

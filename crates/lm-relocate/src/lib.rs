@@ -1157,7 +1157,8 @@ mod tests {
         let lib = appdir.join("usr/lib/libwebkit2gtk-4.1.so.0");
         let f = fs::File::options().write(true).open(&lib).unwrap();
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
-        f.set_times(fs::FileTimes::new().set_modified(later)).unwrap();
+        f.set_times(fs::FileTimes::new().set_modified(later))
+            .unwrap();
 
         let before = fs::read_to_string(root.join(FAST_FILE)).unwrap();
         assert!(

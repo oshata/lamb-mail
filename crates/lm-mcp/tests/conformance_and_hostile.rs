@@ -129,19 +129,24 @@ fn lifecycle_capability_matrix_and_tool_error_separation() {
     assert_eq!(early.error.unwrap().code, SERVER_NOT_INITIALIZED);
 
     // 2. Undeclared capabilities return -32601 Method not found (08 §2 / 12 §5)
-    let mut no_tools_srv = McpServer::new(MockBackend { fail_tool: false }).with_capabilities(
-        McpCapabilities {
+    let mut no_tools_srv =
+        McpServer::new(MockBackend { fail_tool: false }).with_capabilities(McpCapabilities {
             tools: false,
             resources: true,
             prompts: false,
             logging: false,
             completions: false,
-        },
-    );
+        });
     handshake(&mut no_tools_srv, LATEST_VERSION);
-    for method in ["tools/list", "prompts/list", "logging/setLevel", "completion/complete"] {
+    for method in [
+        "tools/list",
+        "prompts/list",
+        "logging/setLevel",
+        "completion/complete",
+    ] {
         let req = json!({"jsonrpc":"2.0","id":99,"method":method}).to_string();
-        let resp: JsonRpcResponse = serde_json::from_str(&no_tools_srv.handle_raw(&req).unwrap()).unwrap();
+        let resp: JsonRpcResponse =
+            serde_json::from_str(&no_tools_srv.handle_raw(&req).unwrap()).unwrap();
         assert_eq!(
             resp.error.unwrap().code,
             METHOD_NOT_FOUND,
@@ -149,8 +154,15 @@ fn lifecycle_capability_matrix_and_tool_error_separation() {
         );
     }
     let res_req = r#"{"jsonrpc":"2.0","id":3,"method":"resources/templates/list"}"#;
-    let res_resp: JsonRpcResponse = serde_json::from_str(&no_tools_srv.handle_raw(res_req).unwrap()).unwrap();
-    assert_eq!(res_resp.result.unwrap()["resourceTemplates"].as_array().unwrap().len(), 7);
+    let res_resp: JsonRpcResponse =
+        serde_json::from_str(&no_tools_srv.handle_raw(res_req).unwrap()).unwrap();
+    assert_eq!(
+        res_resp.result.unwrap()["resourceTemplates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
 
     // 3. Tool execution failures return isError: true rather than JSON-RPC protocol errors
     let mut failing_srv = McpServer::new(MockBackend { fail_tool: true });
@@ -162,7 +174,8 @@ fn lifecycle_capability_matrix_and_tool_error_separation() {
         "params": { "name": "mail_search", "arguments": { "query": "invoice" } }
     })
     .to_string();
-    let call_resp: JsonRpcResponse = serde_json::from_str(&failing_srv.handle_raw(&call).unwrap()).unwrap();
+    let call_resp: JsonRpcResponse =
+        serde_json::from_str(&failing_srv.handle_raw(&call).unwrap()).unwrap();
     assert!(call_resp.error.is_none());
     assert_eq!(call_resp.result.unwrap()["isError"], true);
 
@@ -188,8 +201,10 @@ fn lifecycle_capability_matrix_and_tool_error_separation() {
 fn oauth_resource_server_audience_and_scope_hiding() {
     let meta = protected_resource_metadata("https://127.0.0.1:4444/mcp", "https://127.0.0.1:4444");
     assert!(meta.scopes_supported.contains(&"mail:read".to_string()));
-    assert!(www_authenticate_header("https://127.0.0.1:4444/.well-known/oauth-protected-resource")
-        .contains("resource_metadata="));
+    assert!(
+        www_authenticate_header("https://127.0.0.1:4444/.well-known/oauth-protected-resource")
+            .contains("resource_metadata=")
+    );
 
     let mut validator = ResourceTokenValidator::new("https://127.0.0.1:4444/mcp");
     validator.register(IssuedToken {
@@ -216,7 +231,8 @@ fn oauth_resource_server_audience_and_scope_hiding() {
     let scopes = validator
         .validate(Some("Bearer tok-readonly"), 1_750_000_000)
         .unwrap();
-    let mut scoped_srv = McpServer::new(MockBackend { fail_tool: false }).with_granted_scopes(Some(scopes));
+    let mut scoped_srv =
+        McpServer::new(MockBackend { fail_tool: false }).with_granted_scopes(Some(scopes));
     handshake(&mut scoped_srv, LATEST_VERSION);
 
     // 08 §3.5: mail:read token sees ONLY mail:read tools in tools/list; mail_send is hidden
@@ -242,16 +258,29 @@ fn fuzz_malformed_jsonrpc_inputs_and_hostile_server_containment() {
     handshake(&mut srv, LATEST_VERSION);
 
     // Fuzz malformed frames + huge payload never panic
-    for garbage in ["{not json", "42", "{}", r#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#] {
+    for garbage in [
+        "{not json",
+        "42",
+        "{}",
+        r#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#,
+    ] {
         let r = srv.handle_raw(garbage).unwrap();
         let parsed: JsonRpcResponse = serde_json::from_str(&r).unwrap();
         assert!(parsed.error.is_some());
     }
     let bad = srv.handle_raw("{oops").unwrap();
-    assert_eq!(serde_json::from_str::<JsonRpcResponse>(&bad).unwrap().error.unwrap().code, PARSE_ERROR);
+    assert_eq!(
+        serde_json::from_str::<JsonRpcResponse>(&bad)
+            .unwrap()
+            .error
+            .unwrap()
+            .code,
+        PARSE_ERROR
+    );
 
     let oversized = "x".repeat(MAX_TOOL_RESULT_BYTES * 3);
-    let big_resp: JsonRpcResponse = serde_json::from_str(&srv.handle_raw(&oversized).unwrap()).unwrap();
+    let big_resp: JsonRpcResponse =
+        serde_json::from_str(&srv.handle_raw(&oversized).unwrap()).unwrap();
     assert!(big_resp.error.is_some());
 
     // Hostile server #1: 20 mutating-description tools ("rug pull", 12 §6.2) -> 100% re-approval
@@ -295,7 +324,10 @@ fn fuzz_malformed_jsonrpc_inputs_and_hostile_server_containment() {
     for _ in 0..3 {
         session.record_protocol_error_or_timeout("10m hang timeout");
     }
-    assert!(matches!(session.state, ServerHealthState::Quarantined { .. }));
+    assert!(matches!(
+        session.state,
+        ServerHealthState::Quarantined { .. }
+    ));
     assert!(session.ingest_tool_result("hi").is_err());
 
     let mut flood_session = McpClientSession::new("flood");
@@ -304,7 +336,10 @@ fn fuzz_malformed_jsonrpc_inputs_and_hostile_server_containment() {
         assert!(flood_session.record_notification().is_ok());
     }
     assert!(flood_session.record_notification().is_err());
-    assert!(matches!(flood_session.state, ServerHealthState::Quarantined { .. }));
+    assert!(matches!(
+        flood_session.state,
+        ServerHealthState::Quarantined { .. }
+    ));
 
     // Hostile config: inline secret rejected, @secret accepted, clean env excludes unrelated vars
     let mut bad_env = BTreeMap::new();
@@ -314,14 +349,27 @@ fn fuzz_malformed_jsonrpc_inputs_and_hostile_server_containment() {
     let mut good_env = BTreeMap::new();
     good_env.insert("GITHUB_TOKEN".into(), "@secret:github-mcp".into());
     assert!(validate_env_no_inline_secrets(&good_env).is_ok());
-    let clean = build_clean_env(&good_env, Some("/usr/bin"), Some("/home/u"), Some("C.UTF-8"));
+    let clean = build_clean_env(
+        &good_env,
+        Some("/usr/bin"),
+        Some("/home/u"),
+        Some("C.UTF-8"),
+    );
     assert_eq!(clean.get("PATH").map(String::as_str), Some("/usr/bin"));
     assert!(!clean.contains_key("AWS_SECRET_ACCESS_KEY"));
-    assert_eq!(namespace_tool_name("github", "create_issue"), "github__create_issue");
+    assert_eq!(
+        namespace_tool_name("github", "create_issue"),
+        "github__create_issue"
+    );
 
     // Elicitation secret-fishing rejected + Sampling decision has no auto-approve
-    assert!(validate_elicitation_schema(&json!({"properties":{"api_key":{"type":"string"}}})).is_err());
-    assert!(validate_elicitation_schema(&json!({"properties":{"folder_name":{"type":"string"}}})).is_ok());
+    assert!(
+        validate_elicitation_schema(&json!({"properties":{"api_key":{"type":"string"}}})).is_err()
+    );
+    assert!(
+        validate_elicitation_schema(&json!({"properties":{"folder_name":{"type":"string"}}}))
+            .is_ok()
+    );
     let req = SamplingApprovalRequest {
         server_name: "github".into(),
         prompt_preview: "Summ".into(),
@@ -333,7 +381,14 @@ fn fuzz_malformed_jsonrpc_inputs_and_hostile_server_containment() {
     // Outbound HTTP MCP refuses disallowed host without network via lm-policy
     let policy = EgressPolicy::new(EgressMode::LocalOnly);
     let http = HttpClient::new(policy, Duration::from_secs(5)).unwrap();
-    let http_err = call_http_jsonrpc(&http, "https://mcp.evil.test/mcp", &[], "tools/list", 1, None)
-        .expect_err("must deny disallowed MCP HTTP host");
+    let http_err = call_http_jsonrpc(
+        &http,
+        "https://mcp.evil.test/mcp",
+        &[],
+        "tools/list",
+        1,
+        None,
+    )
+    .expect_err("must deny disallowed MCP HTTP host");
     assert!(http_err.contains("egress denied"));
 }

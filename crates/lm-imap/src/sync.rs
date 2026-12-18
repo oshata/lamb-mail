@@ -389,7 +389,6 @@ const MAX_SEARCH_UIDS: usize = 5_000_000;
 /// than one impossible line.
 const SEARCH_WINDOW: u32 = 4_000;
 
-
 impl<R: Read, W: Write> Session<R, W> {
     /// Read the greeting and take whatever capabilities came with it.
     pub fn connect(read: R, write: W) -> Result<Self> {
@@ -874,7 +873,11 @@ impl<R: Read, W: Write> Session<R, W> {
         self.selected = Some(mailbox.to_string());
         let mut out = interpret_select(&done);
         // The bound the windowed fallback in `search_uids` needs.
-        self.last_uidnext = if out.uidnext > 0 { Some(out.uidnext) } else { None };
+        self.last_uidnext = if out.uidnext > 0 {
+            Some(out.uidnext)
+        } else {
+            None
+        };
 
         // ⚠ The comparison, and the whole reason this function exists. No
         // prior state also counts as a reset: there is nothing local that the
@@ -975,7 +978,9 @@ impl<R: Read, W: Write> Session<R, W> {
                     }
                     // ⚠ `end + 1` can wrap at the top of the UID space; a
                     // window ending at u32::MAX is the last one either way.
-                    let Some(next_start) = end.checked_add(1) else { break };
+                    let Some(next_start) = end.checked_add(1) else {
+                        break;
+                    };
                     start = next_start;
                 }
                 return Ok(out);
@@ -1343,7 +1348,6 @@ fn interpret_select(done: &Completed) -> SelectResult {
     out
 }
 
-
 /// Every UID in the `* SEARCH` lines of a completed command.
 ///
 /// ⚠ Shared by the ESEARCH and plain paths so that a server which advertises
@@ -1625,7 +1629,6 @@ pub fn starttls_connect(
     lm_tls::upgrade(sock, host, config)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1851,7 +1854,8 @@ mod tests {
 
     #[test]
     fn a_conditional_store_carries_unchangedsince_when_the_server_can_take_it() {
-        let (mut s, tee) = canned_tee("* OK [CAPABILITY IMAP4rev1 CONDSTORE] ready\r\na0001 OK done\r\n");
+        let (mut s, tee) =
+            canned_tee("* OK [CAPABILITY IMAP4rev1 CONDSTORE] ready\r\na0001 OK done\r\n");
         let refused = s
             .uid_store_flags(&[7], &["\\Seen"], StoreMode::Add, Some(4242))
             .expect("store");
@@ -1876,7 +1880,10 @@ mod tests {
             .expect("store");
         let sent = tee.sent();
         assert!(!sent.contains("UNCHANGEDSINCE"), "sent: {sent:?}");
-        assert!(sent.contains("UID STORE 7 +FLAGS (\\Seen)"), "sent: {sent:?}");
+        assert!(
+            sent.contains("UID STORE 7 +FLAGS (\\Seen)"),
+            "sent: {sent:?}"
+        );
     }
 
     #[test]
@@ -1893,7 +1900,10 @@ mod tests {
         let refused = s
             .uid_store_flags(&[7], &["\\Seen"], StoreMode::Add, Some(1))
             .expect("a refusal is not an error");
-        assert!(refused.contains(7), "uid 7 must be reported refused: {refused:?}");
+        assert!(
+            refused.contains(7),
+            "uid 7 must be reported refused: {refused:?}"
+        );
     }
 
     #[test]
@@ -1953,9 +1963,8 @@ mod tests {
 
     #[test]
     fn uid_copy_encodes_the_destination_and_reads_copyuid() {
-        let (mut s, tee) = canned_tee(
-            "* OK ready\r\na0001 OK [COPYUID 42 1:2 8:9] Copy completed\r\n",
-        );
+        let (mut s, tee) =
+            canned_tee("* OK ready\r\na0001 OK [COPYUID 42 1:2 8:9] Copy completed\r\n");
         let got = s.uid_copy(&[1, 2], "Ren\u{e9}").expect("copy");
         assert!(
             tee.sent().contains("UID COPY 1:2 \"Ren&AOk-\""),
@@ -2006,19 +2015,24 @@ mod tests {
         let (mut s, tee) = canned_tee("* OK ready\r\na0001 OK done\r\n");
         s.caps = caps_of(&["IMAP4rev1", "UIDPLUS"]);
         s.uid_expunge(&[5, 6]).expect("expunge");
-        assert!(tee.sent().contains("UID EXPUNGE 5:6"), "sent: {:?}", tee.sent());
+        assert!(
+            tee.sent().contains("UID EXPUNGE 5:6"),
+            "sent: {:?}",
+            tee.sent()
+        );
     }
 
     #[test]
     fn uid_move_uses_the_atomic_command_when_the_server_has_one() {
-        let (mut s, tee) = canned_tee(
-            "* OK ready\r\na0001 OK [COPYUID 7 3 11] Move completed\r\n",
-        );
+        let (mut s, tee) = canned_tee("* OK ready\r\na0001 OK [COPYUID 7 3 11] Move completed\r\n");
         s.caps = caps_of(&["IMAP4rev1", "MOVE"]);
         let got = s.uid_move(&[3], "Archive").expect("move");
         let sent = tee.sent();
         assert!(sent.contains("UID MOVE 3 \"Archive\""), "sent: {sent:?}");
-        assert!(!sent.contains("UID COPY"), "one command, not three: {sent:?}");
+        assert!(
+            !sent.contains("UID COPY"),
+            "one command, not three: {sent:?}"
+        );
         assert_eq!(got.map(|c| c.to), Some("11".to_string()));
     }
 
@@ -2074,7 +2088,10 @@ mod tests {
             sent.contains("APPEND \"Sent\" (\\Seen) {20}\r\n"),
             "the head must declare the literal length: {sent:?}"
         );
-        assert!(sent.contains("Subject: x"), "the payload must follow: {sent:?}");
+        assert!(
+            sent.contains("Subject: x"),
+            "the payload must follow: {sent:?}"
+        );
         assert_eq!(
             got,
             Some(AppendUid {
@@ -2086,15 +2103,14 @@ mod tests {
 
     #[test]
     fn append_omits_the_flag_list_entirely_when_there_are_no_flags() {
-        let (mut s, tee) = canned_tee(concat!(
-            "* OK ready\r\n",
-            "+ go\r\n",
-            "a0001 OK done\r\n",
-        ));
+        let (mut s, tee) = canned_tee(concat!("* OK ready\r\n", "+ go\r\n", "a0001 OK done\r\n",));
         s.append("Drafts", &[], b"x".to_vec()).expect("append");
         let sent = tee.sent();
         assert!(sent.contains("APPEND \"Drafts\" {1}"), "sent: {sent:?}");
-        assert!(!sent.contains("()"), "an empty list is not the same as none: {sent:?}");
+        assert!(
+            !sent.contains("()"),
+            "an empty list is not the same as none: {sent:?}"
+        );
     }
 
     #[test]
@@ -2367,7 +2383,11 @@ mod tests {
             "the windows' results must be unioned, not the last one kept"
         );
         let sent = tee.sent();
-        for want in ["UID SEARCH UID 1:4000", "UID SEARCH UID 4001:8000", "UID SEARCH UID 8001:8999"] {
+        for want in [
+            "UID SEARCH UID 1:4000",
+            "UID SEARCH UID 4001:8000",
+            "UID SEARCH UID 8001:8999",
+        ] {
             assert!(sent.contains(want), "missing window `{want}`:\n{sent}");
         }
         // ⚠ And it must not ALSO ask the unwindowed question, which is the

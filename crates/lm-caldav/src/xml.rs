@@ -194,7 +194,10 @@ struct ParsedCollectionDraft {
     has_component_set: bool,
 }
 
-pub fn parse_calendar_collections(xml: &str, base_url: &str) -> Result<Vec<CalendarCollection>, CalDavError> {
+pub fn parse_calendar_collections(
+    xml: &str,
+    base_url: &str,
+) -> Result<Vec<CalendarCollection>, CalDavError> {
     let mut r = quick_xml::Reader::from_str(xml);
     r.config_mut().trim_text(false);
     let mut buf = Vec::new();
@@ -208,7 +211,9 @@ pub fn parse_calendar_collections(xml: &str, base_url: &str) -> Result<Vec<Calen
         match r.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
                 let local = e.name().local_name().as_ref().to_vec();
-                if local.as_slice() == b"response" && stack.iter().all(|s| s.as_slice() != b"response") {
+                if local.as_slice() == b"response"
+                    && stack.iter().all(|s| s.as_slice() != b"response")
+                {
                     current = Some(ParsedCollectionDraft::default());
                 } else if let Some(ref mut cur) = current {
                     if stack.last().map(Vec::as_slice) == Some(b"current-user-privilege-set")
@@ -254,12 +259,15 @@ pub fn parse_calendar_collections(xml: &str, base_url: &str) -> Result<Vec<Calen
                     {
                         cur.is_calendar = true;
                     } else if matches!(local.as_slice(), b"write" | b"write-content" | b"all")
-                        && stack.iter().any(|s| s.as_slice() == b"current-user-privilege-set")
+                        && stack
+                            .iter()
+                            .any(|s| s.as_slice() == b"current-user-privilege-set")
                     {
                         cur.has_privilege_set = true;
                         cur.can_write = true;
                     } else if local.as_slice() == b"comp"
-                        && stack.last().map(Vec::as_slice) == Some(b"supported-calendar-component-set")
+                        && stack.last().map(Vec::as_slice)
+                            == Some(b"supported-calendar-component-set")
                     {
                         cur.has_component_set = true;
                         for attr in e.attributes().flatten() {
@@ -416,7 +424,9 @@ pub fn parse_sync_collection(xml: &str, http_status: u16) -> Result<SyncDelta, C
                     }
                     b"href" => {
                         if let Some(ref mut resp) = current_resp {
-                            if stack.last().map(Vec::as_slice) == Some(b"response") && resp.href.is_empty() {
+                            if stack.last().map(Vec::as_slice) == Some(b"response")
+                                && resp.href.is_empty()
+                            {
                                 resp.href = val.to_string();
                             }
                         }
@@ -438,7 +448,9 @@ pub fn parse_sync_collection(xml: &str, http_status: u16) -> Result<SyncDelta, C
                         }
                     }
                     b"propstat" => {
-                        if let (Some(ref mut resp), Some(ps)) = (&mut current_resp, current_propstat.take()) {
+                        if let (Some(ref mut resp), Some(ps)) =
+                            (&mut current_resp, current_propstat.take())
+                        {
                             resp.propstats.push(ps);
                         }
                     }
@@ -453,7 +465,8 @@ pub fn parse_sync_collection(xml: &str, http_status: u16) -> Result<SyncDelta, C
                                     for ps in resp.propstats {
                                         if ps.status == Some(404) {
                                             deleted_prop = true;
-                                        } else if ps.status.is_none_or(|c| (200..300).contains(&c)) {
+                                        } else if ps.status.is_none_or(|c| (200..300).contains(&c))
+                                        {
                                             if let Some(etag) = ps.etag {
                                                 found_etag = Some(etag);
                                             }
@@ -533,7 +546,9 @@ pub fn parse_etag_list(xml: &str) -> Result<Vec<(String, String)>, CalDavError> 
                 match popped.as_slice() {
                     b"href" => {
                         if let Some(ref mut resp) = current_resp {
-                            if stack.last().map(Vec::as_slice) == Some(b"response") && resp.href.is_empty() {
+                            if stack.last().map(Vec::as_slice) == Some(b"response")
+                                && resp.href.is_empty()
+                            {
                                 resp.href = val.to_string();
                             }
                         }
@@ -553,7 +568,9 @@ pub fn parse_etag_list(xml: &str) -> Result<Vec<(String, String)>, CalDavError> 
                         }
                     }
                     b"propstat" => {
-                        if let (Some(ref mut resp), Some(ps)) = (&mut current_resp, current_propstat.take()) {
+                        if let (Some(ref mut resp), Some(ps)) =
+                            (&mut current_resp, current_propstat.take())
+                        {
                             resp.propstats.push(ps);
                         }
                     }
@@ -623,7 +640,9 @@ pub fn parse_multiget(xml: &str) -> Result<Vec<RemoteResource>, CalDavError> {
                 match popped.as_slice() {
                     b"href" => {
                         if let Some(ref mut resp) = current_resp {
-                            if stack.last().map(Vec::as_slice) == Some(b"response") && resp.href.is_empty() {
+                            if stack.last().map(Vec::as_slice) == Some(b"response")
+                                && resp.href.is_empty()
+                            {
                                 resp.href = raw_val.to_string();
                             }
                         }
@@ -650,7 +669,9 @@ pub fn parse_multiget(xml: &str) -> Result<Vec<RemoteResource>, CalDavError> {
                         }
                     }
                     b"propstat" => {
-                        if let (Some(ref mut resp), Some(ps)) = (&mut current_resp, current_propstat.take()) {
+                        if let (Some(ref mut resp), Some(ps)) =
+                            (&mut current_resp, current_propstat.take())
+                        {
                             resp.propstats.push(ps);
                         }
                     }

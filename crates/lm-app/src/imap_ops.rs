@@ -618,11 +618,11 @@ impl std::fmt::Display for ActionError {
 }
 
 fn next_op_nonce(conn: &Connection) -> Result<i64, lm_store::StoreError> {
-    Ok(conn.query_row(
-        "SELECT COALESCE(MAX(id), 0) + 1 FROM operations",
-        [],
-        |r| r.get(0),
-    )?)
+    Ok(
+        conn.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM operations", [], |r| {
+            r.get(0)
+        })?,
+    )
 }
 
 fn resolve_message_mailbox(
@@ -993,7 +993,10 @@ pub fn archive_message(
             kind: OpKind::Move,
             target: uid.to_string(),
             payload,
-            idempotency_key: format!("move:{}:{}:{}:{}:{nonce}", row.account_id, src_mb, uid, dest_mb),
+            idempotency_key: format!(
+                "move:{}:{}:{}:{}:{nonce}",
+                row.account_id, src_mb, uid, dest_mb
+            ),
         },
         now,
     )?;
@@ -1295,8 +1298,12 @@ mod tests {
     #[test]
     fn an_empty_half_of_the_delta_sends_no_command_for_that_half() {
         let (mut s, tee) = sess(OK1);
-        dispatch(&mut s, &op(OpKind::SetFlags, "7", br#"{"add":["\\Seen"]}"#), None)
-            .expect("dispatch");
+        dispatch(
+            &mut s,
+            &op(OpKind::SetFlags, "7", br#"{"add":["\\Seen"]}"#),
+            None,
+        )
+        .expect("dispatch");
         let sent = tee.sent();
         assert!(sent.contains("+FLAGS"), "{sent:?}");
         assert!(!sent.contains("-FLAGS"), "no empty remove: {sent:?}");
@@ -1310,7 +1317,10 @@ mod tests {
         dispatch(&mut s, &op(OpKind::Delete, "9", b""), None).expect("dispatch");
         let sent = tee.sent();
         assert!(sent.contains("UID STORE 9 +FLAGS (\\Deleted)"), "{sent:?}");
-        assert!(!sent.contains("EXPUNGE"), "delete must not expunge: {sent:?}");
+        assert!(
+            !sent.contains("EXPUNGE"),
+            "delete must not expunge: {sent:?}"
+        );
     }
 
     #[test]
@@ -1329,16 +1339,18 @@ mod tests {
 
     #[test]
     fn copy_and_move_carry_the_destination_and_return_the_uidplus_ids() {
-        let (mut s, tee) = sess(
-            "* OK ready\r\na0001 OK [COPYUID 5 9 30] Copy completed\r\n",
-        );
+        let (mut s, tee) = sess("* OK ready\r\na0001 OK [COPYUID 5 9 30] Copy completed\r\n");
         let applied = dispatch(
             &mut s,
             &op(OpKind::Copy, "9", br#"{"dest":"Archive"}"#),
             None,
         )
         .expect("dispatch");
-        assert!(tee.sent().contains("UID COPY 9 \"Archive\""), "{:?}", tee.sent());
+        assert!(
+            tee.sent().contains("UID COPY 9 \"Archive\""),
+            "{:?}",
+            tee.sent()
+        );
         assert_eq!(applied.copy_uid.map(|c| c.to), Some("30".to_string()));
 
         let (mut s, tee) = sess(
@@ -1350,7 +1362,11 @@ mod tests {
             None,
         )
         .expect("dispatch");
-        assert!(tee.sent().contains("UID MOVE 9 \"Archive\""), "{:?}", tee.sent());
+        assert!(
+            tee.sent().contains("UID MOVE 9 \"Archive\""),
+            "{:?}",
+            tee.sent()
+        );
         assert_eq!(applied.copy_uid.map(|c| c.to), Some("31".to_string()));
     }
 
@@ -1361,7 +1377,8 @@ mod tests {
             "+ go\r\n",
             "a0001 OK [APPENDUID 5 77] Append completed\r\n",
         ));
-        let applied = dispatch(&mut s, &op(OpKind::Append, "Sent", b"hello"), None).expect("dispatch");
+        let applied =
+            dispatch(&mut s, &op(OpKind::Append, "Sent", b"hello"), None).expect("dispatch");
         let sent = tee.sent();
         assert!(sent.contains("APPEND \"Sent\" {5}"), "{sent:?}");
         assert!(sent.contains("hello"), "{sent:?}");
@@ -1380,8 +1397,8 @@ mod tests {
             flags: vec!["\\Seen".into()],
         })
         .expect("serialize target");
-        let applied = dispatch(&mut s, &op(OpKind::Append, &target, b"hello"), None)
-            .expect("dispatch");
+        let applied =
+            dispatch(&mut s, &op(OpKind::Append, &target, b"hello"), None).expect("dispatch");
         let sent = tee.sent();
         assert!(
             sent.contains("APPEND \"Sent\" (\\Seen) {5}"),
@@ -1390,8 +1407,12 @@ mod tests {
         assert_eq!(applied.append_uid.map(|a| a.uids), Some("78".to_string()));
 
         let (mut bad_sess, bad_tee) = sess("* OK ready\r\n");
-        let err = dispatch(&mut bad_sess, &op(OpKind::Append, "{not-json", b"hello"), None)
-            .expect_err("malformed JSON target must fail");
+        let err = dispatch(
+            &mut bad_sess,
+            &op(OpKind::Append, "{not-json", b"hello"),
+            None,
+        )
+        .expect_err("malformed JSON target must fail");
         assert!(matches!(err, Err(OpFault::BadTarget(_))), "got {err:?}");
         assert_eq!(bad_tee.sent(), "");
     }
@@ -1400,7 +1421,11 @@ mod tests {
     fn create_takes_a_user_supplied_name_and_encodes_it() {
         let (mut s, tee) = sess(OK1);
         dispatch(&mut s, &op(OpKind::CreateMailbox, "Caf\u{e9}", b""), None).expect("dispatch");
-        assert!(tee.sent().contains("CREATE \"Caf&AOk-\""), "{:?}", tee.sent());
+        assert!(
+            tee.sent().contains("CREATE \"Caf&AOk-\""),
+            "{:?}",
+            tee.sent()
+        );
     }
 
     #[test]
@@ -1422,13 +1447,15 @@ mod tests {
         // an IMAP failure: deferring a row that cannot become well-formed
         // retries a thing that will never work.
         let (mut s, tee) = sess("* OK ready\r\n");
-        let e = dispatch(&mut s, &op(OpKind::SetFlags, "not-a-uid", b"{}"), None).expect_err("bad uid");
+        let e =
+            dispatch(&mut s, &op(OpKind::SetFlags, "not-a-uid", b"{}"), None).expect_err("bad uid");
         assert!(
             matches!(&e, Err(OpFault::BadTarget(t)) if t == "not-a-uid"),
             "got {e:?}"
         );
 
-        let e = dispatch(&mut s, &op(OpKind::Copy, "9", b"{{{ not json"), None).expect_err("bad json");
+        let e =
+            dispatch(&mut s, &op(OpKind::Copy, "9", b"{{{ not json"), None).expect_err("bad json");
         assert!(matches!(e, Err(OpFault::BadPayload(_))), "got {e:?}");
         assert_eq!(tee.sent(), "", "nothing may reach the wire");
     }
@@ -1596,7 +1623,10 @@ mod tests {
             "a refusal that never reached the wire cannot have poisoned the socket"
         );
         let (state, err, not_before) = row(c, refused);
-        assert_eq!(state, "Failed", "a missing capability does not appear by waiting");
+        assert_eq!(
+            state, "Failed",
+            "a missing capability does not appear by waiting"
+        );
         assert_eq!(not_before, None, "permanent, not a retry: {err:?}");
         assert!(
             err.as_deref().unwrap_or_default().contains("UIDPLUS"),
@@ -1630,7 +1660,10 @@ mod tests {
              a0002 NO over quota\r\n",
         );
 
-        assert!(!healthy, "a protocol error must keep the connection out of the pool");
+        assert!(
+            !healthy,
+            "a protocol error must keep the connection out of the pool"
+        );
         let (state, err, not_before) = row(c, refused);
         assert_eq!(state, "Failed");
         assert_eq!(not_before, None, "a refusal is terminal, not a backoff");
@@ -1681,9 +1714,14 @@ mod tests {
             "a mailbox that would not select must keep the connection out of the pool"
         );
         let (state, err, _) = row(c, refused);
-        assert_eq!(state, "Failed", "the server understood and refused: {err:?}");
+        assert_eq!(
+            state, "Failed",
+            "the server understood and refused: {err:?}"
+        );
         assert!(
-            err.as_deref().unwrap_or_default().contains("no such mailbox"),
+            err.as_deref()
+                .unwrap_or_default()
+                .contains("no such mailbox"),
             "{err:?}"
         );
         // ⚠ The triple again, for the reason the tagged-refusal test gives.
@@ -1718,7 +1756,10 @@ mod tests {
              a0001 OK selected\r\n",
         );
 
-        assert!(!healthy, "a half-finished command leaves the socket unusable");
+        assert!(
+            !healthy,
+            "a half-finished command leaves the socket unusable"
+        );
         let (state, err, not_before) = row(c, id);
         assert_eq!(state, "Pending", "deferred rows come back: {err:?}");
         assert_eq!(
@@ -1761,7 +1802,10 @@ mod tests {
             !sent.contains("SELECT \"INBOX\""),
             "no wire traffic on its behalf: {sent:?}"
         );
-        assert!(sent.contains("SELECT \"Later\""), "but the next row's was: {sent:?}");
+        assert!(
+            sent.contains("SELECT \"Later\""),
+            "but the next row's was: {sent:?}"
+        );
         assert_eq!(row(c, flags).0, "Done", "and it did not stop the drain");
     }
 
@@ -1829,7 +1873,9 @@ mod tests {
         );
         assert_eq!(not_before, None);
         assert!(
-            err.as_deref().unwrap_or_default().contains("no longer exists"),
+            err.as_deref()
+                .unwrap_or_default()
+                .contains("no longer exists"),
             "{err:?}"
         );
         assert_eq!(row(c, good).0, "Done", "the drain carried on: {sent:?}");
@@ -1951,7 +1997,9 @@ mod tests {
             "it must come back, against a refreshed view"
         );
         assert!(
-            err.as_deref().unwrap_or_default().contains("another client"),
+            err.as_deref()
+                .unwrap_or_default()
+                .contains("another client"),
             "the reason must name the conflict: {err:?}"
         );
     }
@@ -2023,9 +2071,8 @@ mod tests {
         let store = lm_store::Store::open(dir.path().join("store.db")).expect("open");
         let conn = store.conn();
 
-        let proto = format!(
-            r#"{{"imap":{{"host":"{host}","port":{port},"security":"implicit_tls"}}}}"#
-        );
+        let proto =
+            format!(r#"{{"imap":{{"host":"{host}","port":{port},"security":"implicit_tls"}}}}"#);
         conn.execute(
             "INSERT INTO accounts
                (id, uuid, display_name, email, kind, protocol_config,
@@ -2035,16 +2082,9 @@ mod tests {
         )
         .expect("seed account");
 
-        let account = lm_sync::Account::from_columns(
-            1,
-            user.clone(),
-            "imap",
-            &proto,
-            "{}",
-            "h".into(),
-            "{}",
-        )
-        .expect("account parses");
+        let account =
+            lm_sync::Account::from_columns(1, user.clone(), "imap", &proto, "{}", "h".into(), "{}")
+                .expect("account parses");
 
         let der = std::fs::read(&ca).expect("read CA");
         let tls = lm_imap::client_config(&[rustls::pki_types::CertificateDer::from(der)])
@@ -2144,29 +2184,32 @@ mod tests {
             })
             .expect("state");
         let err: Option<String> = conn
-            .query_row("SELECT last_error FROM operations WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT last_error FROM operations WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .expect("last_error");
         assert_eq!(state, "Done", "the row did not complete: {err:?}");
 
         // ❗❗ THE ASSERTION THAT MATTERS: the SERVER agrees. Our own row saying
         // Done proves the queue's bookkeeping, not that anything happened.
-        imap.session_mut().select(&box_name, None).expect("reselect");
+        imap.session_mut()
+            .select(&box_name, None)
+            .expect("reselect");
         let flags = imap
             .session_mut()
             .flag_changes_since(0)
             .expect("fetch flags");
-        let seen = flags
-            .iter()
-            .any(|f| f.uid == Some(uid) && f.flags.iter().any(|g| g.eq_ignore_ascii_case("\\Seen")));
+        let seen = flags.iter().any(|f| {
+            f.uid == Some(uid) && f.flags.iter().any(|g| g.eq_ignore_ascii_case("\\Seen"))
+        });
         assert!(
             seen,
             "the server does not have \\Seen on uid {uid}: {flags:?}"
         );
         println!("  ok    a queued flag change reached a real server and the row is Done");
     }
-
 
     // --- mark_read --------------------------------------------------------
 
@@ -2205,15 +2248,19 @@ mod tests {
     }
 
     fn flags_of(c: &Connection, id: i64) -> i64 {
-        c.query_row("SELECT flags FROM messages WHERE id = ?1", [id], |r| r.get(0))
-            .expect("flags")
+        c.query_row("SELECT flags FROM messages WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .expect("flags")
     }
 
     #[test]
     fn marking_read_sets_the_local_bit_and_queues_the_uid_for_this_mailbox() {
         let (_d, s) = store_with_message(true);
         let c = s.conn();
-        let (op, account) = mark_read(c, 7, 1, NOW).expect("mark").expect("an operation");
+        let (op, account) = mark_read(c, 7, 1, NOW)
+            .expect("mark")
+            .expect("an operation");
         assert_eq!(account, 1, "the account comes back for the Outbound notify");
 
         // ⚠ The LOCAL bit first: the list re-renders from it, and a client that
@@ -2266,7 +2313,6 @@ mod tests {
         assert_eq!(n, 0);
     }
 
-
     /// `Move` through the QUEUE, onto a real server — `imap-writes-live.sh`.
     ///
     /// ⚠⚠ RUN IN THE `fallback` TIER, WHERE THE SERVER HAS `UIDPLUS` AND NOT
@@ -2317,8 +2363,7 @@ mod tests {
                 mailbox_id: Some(1),
                 kind: OpKind::Move,
                 target: uid.to_string(),
-                payload: serde_json::to_vec(&Destination { dest: dst.clone() })
-                    .expect("payload"),
+                payload: serde_json::to_vec(&Destination { dest: dst.clone() }).expect("payload"),
                 idempotency_key: "live-move-1".into(),
             },
             now,
@@ -2335,9 +2380,11 @@ mod tests {
             })
             .expect("state");
         let err: Option<String> = conn
-            .query_row("SELECT last_error FROM operations WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT last_error FROM operations WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .expect("last_error");
         assert_eq!(state, "Done", "the row did not complete: {err:?}");
 
@@ -2375,7 +2422,11 @@ mod tests {
             .expect("create");
         let appended = imap
             .session_mut()
-            .append(&box_name, &[], b"Subject: queued expunge\r\n\r\nbody\r\n".to_vec())
+            .append(
+                &box_name,
+                &[],
+                b"Subject: queued expunge\r\n\r\nbody\r\n".to_vec(),
+            )
             .expect("append");
         let uid = appended
             .as_ref()
@@ -2419,9 +2470,11 @@ mod tests {
             })
             .expect("state");
         let err: Option<String> = conn
-            .query_row("SELECT last_error FROM operations WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT last_error FROM operations WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .expect("last_error");
         assert_eq!(state, "Done", "the row did not complete: {err:?}");
 
@@ -2434,7 +2487,6 @@ mod tests {
             "the message is still on the server — 'Done' proved our bookkeeping, not the deletion"
         );
     }
-
 
     /// The `refuse` tier: a capability that will NEVER appear must not become
     /// an infinite retry.
@@ -2492,8 +2544,7 @@ mod tests {
                 mailbox_id: Some(1),
                 kind: OpKind::Move,
                 target: uid.to_string(),
-                payload: serde_json::to_vec(&Destination { dest: dst.clone() })
-                    .expect("payload"),
+                payload: serde_json::to_vec(&Destination { dest: dst.clone() }).expect("payload"),
                 idempotency_key: "live-refuse-1".into(),
             },
             now,
@@ -2505,7 +2556,10 @@ mod tests {
         //   behaving correctly, not a broken session, and treating it as a
         //   wire fault would drop a pool connection on every such operation.
         let healthy = drain_account(&SingleConn(conn), imap.session_mut(), 1, now);
-        assert!(healthy, "a capability refusal must not poison the connection");
+        assert!(
+            healthy,
+            "a capability refusal must not poison the connection"
+        );
 
         let (state, not_before, err): (String, Option<i64>, Option<String>) = conn
             .query_row(
@@ -2576,11 +2630,9 @@ mod tests {
         assert_eq!(flags_of(c, 7) & FLAG_FLAGGED, FLAG_FLAGGED);
 
         let (kind, target, payload): (String, String, Vec<u8>) = c
-            .query_row(
-                "SELECT kind, target, payload FROM operations",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
+            .query_row("SELECT kind, target, payload FROM operations", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .expect("op row");
         assert_eq!(kind, "SetFlags");
         assert_eq!(target, "4242");
@@ -2597,7 +2649,9 @@ mod tests {
         set_message_flags(c, 7, Some(1), Some(true), None, NOW).expect("mark read");
         assert_eq!(flags_of(c, 7) & FLAG_SEEN, FLAG_SEEN);
         let unread_after_read: i64 = c
-            .query_row("SELECT unread_count FROM threads WHERE id = 10", [], |r| r.get(0))
+            .query_row("SELECT unread_count FROM threads WHERE id = 10", [], |r| {
+                r.get(0)
+            })
             .expect("unread");
         assert_eq!(
             unread_after_read, 1,
@@ -2607,7 +2661,9 @@ mod tests {
         set_message_flags(c, 7, Some(1), Some(false), None, NOW + 1).expect("mark unread");
         assert_eq!(flags_of(c, 7) & FLAG_SEEN, 0);
         let unread_after_unread: i64 = c
-            .query_row("SELECT unread_count FROM threads WHERE id = 10", [], |r| r.get(0))
+            .query_row("SELECT unread_count FROM threads WHERE id = 10", [], |r| {
+                r.get(0)
+            })
             .expect("unread");
         assert_eq!(
             unread_after_unread, 2,
@@ -2624,12 +2680,20 @@ mod tests {
         set_message_flags(c, 7, Some(1), Some(true), None, NOW + 1).expect("seen");
 
         let count: i64 = c
-            .query_row("SELECT COUNT(*) FROM operations WHERE state = 'Pending'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM operations WHERE state = 'Pending'",
+                [],
+                |r| r.get(0),
+            )
             .expect("count");
         assert_eq!(count, 1, "pending SetFlags should coalesce to one row");
 
         let payload: Vec<u8> = c
-            .query_row("SELECT payload FROM operations WHERE state = 'Pending'", [], |r| r.get(0))
+            .query_row(
+                "SELECT payload FROM operations WHERE state = 'Pending'",
+                [],
+                |r| r.get(0),
+            )
             .expect("payload");
         let delta: FlagDelta = serde_json::from_slice(&payload).expect("delta");
         assert!(
@@ -2658,9 +2722,16 @@ mod tests {
         assert!(matches!(second, ActionOutcome::Queued { .. }));
 
         let pending: i64 = c
-            .query_row("SELECT COUNT(*) FROM operations WHERE state = 'Pending'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM operations WHERE state = 'Pending'",
+                [],
+                |r| r.get(0),
+            )
             .expect("pending");
-        assert_eq!(pending, 1, "re-flagging after Done must enqueue a fresh Pending row");
+        assert_eq!(
+            pending, 1,
+            "re-flagging after Done must enqueue a fresh Pending row"
+        );
     }
 
     #[test]
@@ -2678,14 +2749,20 @@ mod tests {
                 |r| r.get(0),
             )
             .expect("src count");
-        assert_eq!(in_src, 0, "source mailbox must no longer hold archived message");
+        assert_eq!(
+            in_src, 0,
+            "source mailbox must no longer hold archived message"
+        );
 
         let dest_row = read_message_mailbox_row(c, 7, 2)
             .expect("read dest")
             .expect("dest row");
         assert_eq!(dest_row.sort_a.as_deref(), Some(b"\xAA".as_slice()));
         assert_eq!(dest_row.sort_b.as_deref(), Some(b"\xBB".as_slice()));
-        assert_eq!(dest_row.sender_display.as_deref(), Some("Alex <alex@e.test>"));
+        assert_eq!(
+            dest_row.sender_display.as_deref(),
+            Some("Alex <alex@e.test>")
+        );
         assert_eq!(dest_row.date_received, Some(100));
 
         let inbox_thread_count: i64 = c
@@ -2757,7 +2834,9 @@ mod tests {
             .expect("in trash");
         assert_eq!(in_trash, 1);
         let (kind, payload): (String, Vec<u8>) = c
-            .query_row("SELECT kind, payload FROM operations", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row("SELECT kind, payload FROM operations", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .expect("op");
         assert_eq!(kind, "Move");
         let dest: Destination = serde_json::from_slice(&payload).expect("dest");
@@ -2788,15 +2867,24 @@ mod tests {
         assert!(matches!(out, ActionOutcome::Queued { .. }));
 
         let (kind, target): (String, String) = c
-            .query_row("SELECT kind, target FROM operations", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row("SELECT kind, target FROM operations", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .expect("op");
-        assert_eq!(kind, "Delete", "deleting from Trash must queue Delete, not Move");
+        assert_eq!(
+            kind, "Delete",
+            "deleting from Trash must queue Delete, not Move"
+        );
         assert_eq!(target, "999");
 
         assert_eq!(flags_of(c, 7) & FLAG_DELETED, FLAG_DELETED);
 
         let left: i64 = c
-            .query_row("SELECT COUNT(*) FROM message_mailboxes WHERE message_id = 7", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM message_mailboxes WHERE message_id = 7",
+                [],
+                |r| r.get(0),
+            )
             .expect("unfiled");
         assert_eq!(left, 0);
     }
@@ -2829,5 +2917,4 @@ mod tests {
             .expect("in archive");
         assert_eq!(in_archive, 1);
     }
-
 }

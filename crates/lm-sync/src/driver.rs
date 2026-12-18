@@ -1375,7 +1375,9 @@ pub fn run_pass<S: StoreAccess>(
     let record = fetch_record(creds, account, store, now)?;
     let mut conn = ImapConnection::open(policy, tls, account, &record, timeout, now)?;
     // ⚠ `None`: `run_pass` is the unpooled whole-account entry point.
-    let outcome = run_pass_on(&mut conn, account, store, blobs, limits, now, cancelled, None);
+    let outcome = run_pass_on(
+        &mut conn, account, store, blobs, limits, now, cancelled, None,
+    );
 
     // ⚠⚠ ONLY ON SUCCESS, WHICH IS WHAT THE OLD SHAPE DID TOO — by returning
     // through `?` before reaching its `logout` and letting the drop close the
@@ -1594,7 +1596,10 @@ mod tests {
         );
         // ⚠ The point of the separate variant: the account is healthy, so the
         // breaker must not back it off for being popular.
-        assert!(!e.is_server_fault(), "a connection limit opened the breaker");
+        assert!(
+            !e.is_server_fault(),
+            "a connection limit opened the breaker"
+        );
     }
 
     /// ⚠ `parse.rs` keeps the code's ORIGINAL case and uppercases only for its
@@ -2183,7 +2188,11 @@ mod tests {
         )
         .expect("pass");
         assert_eq!(pass.mailboxes.len(), 1, "the named mailbox was skipped");
-        assert_eq!(hit.asked.len(), 1, "the named mailbox never reached the wire");
+        assert_eq!(
+            hit.asked.len(),
+            1,
+            "the named mailbox never reached the wire"
+        );
 
         let (_d2, s2) = scan_store();
         let mut miss = FakeConn::with_inbox();
@@ -2199,7 +2208,11 @@ mod tests {
             Some(4242),
         )
         .expect("pass");
-        assert_eq!(pass.mailboxes.len(), 0, "a mailbox nobody asked for was synced");
+        assert_eq!(
+            pass.mailboxes.len(),
+            0,
+            "a mailbox nobody asked for was synced"
+        );
         assert!(
             miss.asked.is_empty(),
             "an unnamed mailbox reached the wire: {:?}",

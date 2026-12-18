@@ -104,7 +104,10 @@ fn main() {
     check(
         "a non-ASCII mailbox name survives CREATE and comes back from LIST",
         decoded.iter().any(|n| n == &src) && decoded.iter().any(|n| n == &dst),
-        format!("looking for {src:?}; server returned {} mailboxes", decoded.len()),
+        format!(
+            "looking for {src:?}; server returned {} mailboxes",
+            decoded.len()
+        ),
     );
     // ❗ The raw bytes must be the ENCODED form, not UTF-8. Without this the row
     // above would also pass on a server in UTF8=ACCEPT mode, which is a

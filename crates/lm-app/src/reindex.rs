@@ -166,7 +166,13 @@ mod tests {
             "INSERT INTO message_parts
                (message_id, part_path, mime_type, charset, disposition, size_bytes, blob_hash)
              VALUES (?1, ?2, ?3, 'utf-8', ?4, 10, ?5)",
-            rusqlite::params![id, format!("{mime}-{}", hash.unwrap_or("x")), mime, disp, hash],
+            rusqlite::params![
+                id,
+                format!("{mime}-{}", hash.unwrap_or("x")),
+                mime,
+                disp,
+                hash
+            ],
         )
         .expect("part");
     }
@@ -199,7 +205,10 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(fts.as_deref(), Some("the body that migration 0008 could not reach"));
+        assert_eq!(
+            fts.as_deref(),
+            Some("the body that migration 0008 could not reach")
+        );
         // ⚠ 'pending', NOT 'done'. This pass recovers the body; the queue that
         // already knows how to rewrite an FTS row does that half.
         assert_eq!(state, "pending");
@@ -216,9 +225,16 @@ mod tests {
         let r = reindex_blocked(c, &blobs, 10).expect("reindex");
         assert_eq!((r.recovered, r.unrecoverable), (0, 1), "{r:?}");
         let state: String = c
-            .query_row("SELECT attach_text_state FROM messages WHERE id=1", [], |r| r.get(0))
+            .query_row(
+                "SELECT attach_text_state FROM messages WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
-        assert_eq!(state, "blocked", "a row with nothing to recover was queued anyway");
+        assert_eq!(
+            state, "blocked",
+            "a row with nothing to recover was queued anyway"
+        );
     }
 
     /// ⚠⚠ ITS OWN COUNT. A named blob that is gone means the store and the blob
@@ -231,7 +247,11 @@ mod tests {
         let (_d, blobs) = blobs_with(&[]);
         seed(c, 1, "text/plain", None, Some("deadbeefdeadbeef"));
         let r = reindex_blocked(c, &blobs, 10).expect("reindex");
-        assert_eq!((r.recovered, r.unrecoverable, r.missing_blob), (0, 0, 1), "{r:?}");
+        assert_eq!(
+            (r.recovered, r.unrecoverable, r.missing_blob),
+            (0, 0, 1),
+            "{r:?}"
+        );
     }
 
     /// Mirrors `lm_mime::text_part`: prefer `text/plain`, else any `text/*`.
@@ -251,7 +271,11 @@ mod tests {
         let fts: Option<String> = c
             .query_row("SELECT fts_body FROM messages WHERE id=1", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(fts.as_deref(), Some("plain body"), "the html part was indexed instead");
+        assert_eq!(
+            fts.as_deref(),
+            Some("plain body"),
+            "the html part was indexed instead"
+        );
     }
 
     /// `lm_mime::text_part` skips `disposition = 'attachment'`, so this must.
@@ -263,7 +287,11 @@ mod tests {
         let att = blobs.put(b"attached notes.txt").expect("put");
         seed(c, 1, "text/plain", Some("attachment"), Some(&att));
         let r = reindex_blocked(c, &blobs, 10).expect("reindex");
-        assert_eq!((r.recovered, r.unrecoverable), (0, 1), "an attachment was indexed as the body");
+        assert_eq!(
+            (r.recovered, r.unrecoverable),
+            (0, 1),
+            "an attachment was indexed as the body"
+        );
     }
 
     /// ⚠⚠ THE DRIFT GUARD, and the invariant the whole design rests on: the

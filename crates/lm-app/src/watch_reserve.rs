@@ -134,10 +134,7 @@ impl Drop for Reservation {
 
 #[cfg(test)]
 fn reset_for_test() {
-    table()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    table().lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// ⚠⚠ SHARED WITH `sync_engine`'s TESTS, and that is the point of it being

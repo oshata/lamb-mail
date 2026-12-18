@@ -833,7 +833,10 @@ mod mailbox_tests {
 
         let p = thread_page(c, 1, Sort::DateReceived, 0, 50).unwrap();
         assert_eq!(p.rows.len(), 1);
-        assert_eq!(p.rows[0].id, 1, "a message from another mailbox represented this row");
+        assert_eq!(
+            p.rows[0].id, 1,
+            "a message from another mailbox represented this row"
+        );
         assert_eq!(
             p.rows[0].date_received, 100,
             "the row is dated by a message the user cannot see here"
@@ -852,7 +855,11 @@ mod mailbox_tests {
         thread_together(c, 7, &[1, 2, 3]);
 
         let inbox = thread_page(c, 1, Sort::DateReceived, 0, 50).unwrap();
-        assert_eq!(inbox.rows[0].thread_count, Some(2), "counted outside the mailbox");
+        assert_eq!(
+            inbox.rows[0].thread_count,
+            Some(2),
+            "counted outside the mailbox"
+        );
         let archive = thread_page(c, 2, Sort::DateReceived, 0, 50).unwrap();
         assert_eq!(archive.rows[0].thread_count, Some(1));
     }
@@ -898,7 +905,11 @@ mod mailbox_tests {
         let mut uniq = seen.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(seen.len() as i64, total, "paging returned the wrong number of rows");
+        assert_eq!(
+            seen.len() as i64,
+            total,
+            "paging returned the wrong number of rows"
+        );
         assert_eq!(uniq.len(), seen.len(), "a row appeared on two pages");
     }
 
@@ -956,24 +967,33 @@ mod mailbox_tests {
         assert_eq!(drift(c), 0, "drifted after three plain inserts");
 
         thread_together(c, 7, &[1, 2, 3]);
-        assert_eq!(drift(c), 0, "drifted after threading three messages together");
+        assert_eq!(
+            drift(c),
+            0,
+            "drifted after threading three messages together"
+        );
 
         // The same message in a second mailbox — counts are per-mailbox.
         tests_support::add(c, 2, "Dee", "archived", 150);
         assert_eq!(drift(c), 0, "drifted after a second mailbox");
 
         // Leave a mailbox directly.
-        c.execute("DELETE FROM message_mailboxes WHERE message_id = 3 AND mailbox_id = 1", [])
-            .unwrap();
+        c.execute(
+            "DELETE FROM message_mailboxes WHERE message_id = 3 AND mailbox_id = 1",
+            [],
+        )
+        .unwrap();
         assert_eq!(drift(c), 0, "drifted after a message left a mailbox");
 
         // Re-thread: pull one message out into a thread of its own.
-        c.execute("UPDATE messages SET thread_id = NULL WHERE id = 2", []).unwrap();
+        c.execute("UPDATE messages SET thread_id = NULL WHERE id = 2", [])
+            .unwrap();
         assert_eq!(drift(c), 0, "drifted after a re-thread");
 
         // ⚠ Writing the SAME value must change nothing — `lm-ingest` rewrites
         // `thread_id` during threading whether or not it differs.
-        c.execute("UPDATE messages SET thread_id = 7 WHERE id = 1", []).unwrap();
+        c.execute("UPDATE messages SET thread_id = 7 WHERE id = 1", [])
+            .unwrap();
         assert_eq!(drift(c), 0, "drifted after a no-op thread_id write");
 
         // Delete a message outright, so the cascade removes its memberships.
@@ -981,7 +1001,8 @@ mod mailbox_tests {
         assert_eq!(drift(c), 0, "drifted after a message was deleted");
 
         // And empty a mailbox entirely.
-        c.execute("DELETE FROM message_mailboxes WHERE mailbox_id = 2", []).unwrap();
+        c.execute("DELETE FROM message_mailboxes WHERE mailbox_id = 2", [])
+            .unwrap();
         assert_eq!(drift(c), 0, "drifted after a mailbox was emptied");
     }
 
@@ -1002,7 +1023,10 @@ mod mailbox_tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(msg, 1, "a message from another mailbox represented this one");
+        assert_eq!(
+            msg, 1,
+            "a message from another mailbox represented this one"
+        );
         assert_eq!(date, 100, "dated by a message the user cannot see here");
         assert_eq!(drift(c), 0);
     }
@@ -1017,7 +1041,10 @@ mod mailbox_tests {
         let key: i64 = c
             .query_row("SELECT thread_key FROM mailbox_threads", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(key, -1, "an unthreaded message was not keyed by its negated id");
+        assert_eq!(
+            key, -1,
+            "an unthreaded message was not keyed by its negated id"
+        );
         assert_eq!(drift(c), 0);
     }
 }

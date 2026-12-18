@@ -1392,7 +1392,10 @@ mod tests {
         let first = save_attachment_to_dir(conn, &blobs, 1, evil_part_id, out_dir.path())
             .expect("save first");
         assert_eq!(first.filename, "evil.sh");
-        assert_eq!(std::path::Path::new(&first.path), out_dir.path().join("evil.sh"));
+        assert_eq!(
+            std::path::Path::new(&first.path),
+            out_dir.path().join("evil.sh")
+        );
         assert_eq!(std::fs::read(&first.path).expect("read saved"), payload);
         #[cfg(unix)]
         {
@@ -1415,8 +1418,7 @@ mod tests {
             "save_attachment must enforce message_id scope: {cross_msg:?}"
         );
 
-        let undownloaded =
-            save_attachment_to_dir(conn, &blobs, 1, pending_part_id, out_dir.path());
+        let undownloaded = save_attachment_to_dir(conn, &blobs, 1, pending_part_id, out_dir.path());
         assert!(
             matches!(&undownloaded, Err(e) if e.contains("not been downloaded")),
             "got {undownloaded:?}"

@@ -1336,7 +1336,10 @@ mod tests {
         let on: i64 = c
             .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(on, 1, "the pragma did not take — the cascade proves nothing");
+        assert_eq!(
+            on, 1,
+            "the pragma did not take — the cascade proves nothing"
+        );
         c
     }
 
@@ -1366,8 +1369,14 @@ mod tests {
     fn disabling_an_account_takes_it_out_of_the_drivers_view() {
         let c = store();
         let s = FakeStore::default();
-        let id = add_account(&c, &s, &req("a@example.com", "imap.example.com"), pw(b"p".to_vec()), 1)
-            .expect("added");
+        let id = add_account(
+            &c,
+            &s,
+            &req("a@example.com", "imap.example.com"),
+            pw(b"p".to_vec()),
+            1,
+        )
+        .expect("added");
 
         assert_eq!(crate::account::Account::load_all(&c).unwrap().ok.len(), 1);
 
@@ -1390,8 +1399,14 @@ mod tests {
     fn a_disabled_account_is_still_in_the_table() {
         let c = store();
         let s = FakeStore::default();
-        let id = add_account(&c, &s, &req("a@example.com", "imap.example.com"), pw(b"p".to_vec()), 1)
-            .expect("added");
+        let id = add_account(
+            &c,
+            &s,
+            &req("a@example.com", "imap.example.com"),
+            pw(b"p".to_vec()),
+            1,
+        )
+        .expect("added");
         set_enabled(&c, id, false, 2).expect("disabled");
         let n: i64 = c
             .query_row("SELECT count(*) FROM accounts", [], |r| r.get(0))
@@ -1412,8 +1427,14 @@ mod tests {
     fn footprint_counts_what_removal_would_delete() {
         let c = store_with_cascade();
         let s = FakeStore::default();
-        let id = add_account(&c, &s, &req("a@example.com", "imap.example.com"), pw(b"p".to_vec()), 1)
-            .expect("added");
+        let id = add_account(
+            &c,
+            &s,
+            &req("a@example.com", "imap.example.com"),
+            pw(b"p".to_vec()),
+            1,
+        )
+        .expect("added");
         seed_mail(&c, id, 3);
 
         let f = footprint(&c, id).expect("counted");
@@ -1427,8 +1448,14 @@ mod tests {
     fn footprint_of_an_empty_account_is_zero_rather_than_an_error() {
         let c = store_with_cascade();
         let s = FakeStore::default();
-        let id = add_account(&c, &s, &req("a@example.com", "imap.example.com"), pw(b"p".to_vec()), 1)
-            .expect("added");
+        let id = add_account(
+            &c,
+            &s,
+            &req("a@example.com", "imap.example.com"),
+            pw(b"p".to_vec()),
+            1,
+        )
+        .expect("added");
         let f = footprint(&c, id).expect("counted");
         assert_eq!((f.messages, f.mailboxes), (0, 0));
     }
@@ -1444,10 +1471,20 @@ mod tests {
     fn removing_an_account_takes_its_mail_and_its_credential() {
         let c = store_with_cascade();
         let s = FakeStore::default();
-        let id = add_account(&c, &s, &req("a@example.com", "imap.example.com"), pw(b"p".to_vec()), 1)
-            .expect("added");
+        let id = add_account(
+            &c,
+            &s,
+            &req("a@example.com", "imap.example.com"),
+            pw(b"p".to_vec()),
+            1,
+        )
+        .expect("added");
         seed_mail(&c, id, 3);
-        assert_eq!(s.items.borrow().len(), 1, "no credential was stored to remove");
+        assert_eq!(
+            s.items.borrow().len(),
+            1,
+            "no credential was stored to remove"
+        );
 
         remove_account(&c, &s, id).expect("removed");
 
@@ -1470,10 +1507,22 @@ mod tests {
     fn removing_one_account_leaves_the_others_untouched() {
         let c = store_with_cascade();
         let s = FakeStore::default();
-        let keep = add_account(&c, &s, &req("a@example.com", "imap.example.com"), pw(b"p".to_vec()), 1)
-            .expect("added");
-        let drop = add_account(&c, &s, &req("b@example.com", "imap.other.com"), pw(b"q".to_vec()), 2)
-            .expect("added");
+        let keep = add_account(
+            &c,
+            &s,
+            &req("a@example.com", "imap.example.com"),
+            pw(b"p".to_vec()),
+            1,
+        )
+        .expect("added");
+        let drop = add_account(
+            &c,
+            &s,
+            &req("b@example.com", "imap.other.com"),
+            pw(b"q".to_vec()),
+            2,
+        )
+        .expect("added");
         seed_mail(&c, keep, 2);
         seed_mail(&c, drop, 5);
 
@@ -1502,8 +1551,14 @@ mod tests {
             fail_delete: true,
             ..Default::default()
         };
-        let id = add_account(&c, &s, &req("a@example.com", "imap.example.com"), pw(b"p".to_vec()), 1)
-            .expect("added");
+        let id = add_account(
+            &c,
+            &s,
+            &req("a@example.com", "imap.example.com"),
+            pw(b"p".to_vec()),
+            1,
+        )
+        .expect("added");
         seed_mail(&c, id, 2);
 
         assert!(
@@ -1514,7 +1569,10 @@ mod tests {
         let rows: i64 = c
             .query_row("SELECT count(*) FROM accounts", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(rows, 0, "the account survived — this is the expensive order");
+        assert_eq!(
+            rows, 0,
+            "the account survived — this is the expensive order"
+        );
         assert_eq!(
             s.items.borrow().len(),
             1,
@@ -1537,8 +1595,14 @@ mod tests {
     fn removing_the_last_account_leaves_the_store_looking_like_first_run() {
         let c = store_with_cascade();
         let s = FakeStore::default();
-        let id = add_account(&c, &s, &req("a@example.com", "imap.example.com"), pw(b"p".to_vec()), 1)
-            .expect("added");
+        let id = add_account(
+            &c,
+            &s,
+            &req("a@example.com", "imap.example.com"),
+            pw(b"p".to_vec()),
+            1,
+        )
+        .expect("added");
         remove_account(&c, &s, id).expect("removed");
         let enabled: i64 = c
             .query_row("SELECT count(*) FROM accounts WHERE enabled = 1", [], |r| {

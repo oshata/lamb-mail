@@ -51,10 +51,10 @@ pub fn is_forbidden_invocation(tool_name: &str, args: &Value) -> Option<&'static
     if !is_automation_surface_tool(tool_name) && !tool_name.contains(':') {
         return Some("tool is outside the permitted automation surface");
     }
-    if tool_name == "mail_delete"
-        && args.get("permanent").and_then(Value::as_bool) == Some(true)
-    {
-        return Some("permanent delete is structurally unavailable to automations; move to Trash instead");
+    if tool_name == "mail_delete" && args.get("permanent").and_then(Value::as_bool) == Some(true) {
+        return Some(
+            "permanent delete is structurally unavailable to automations; move to Trash instead",
+        );
     }
     None
 }

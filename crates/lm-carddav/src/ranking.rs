@@ -89,9 +89,9 @@ pub fn rank_recipients(
                 if cand.source == RecipientSource::Contact {
                     existing.source = RecipientSource::Contact;
                 }
-                if existing.name.is_none() && cand.name.is_some() {
-                    existing.name = cand.name.clone();
-                } else if cand.source == RecipientSource::Contact && cand.name.is_some() {
+                if cand.name.is_some()
+                    && (existing.name.is_none() || cand.source == RecipientSource::Contact)
+                {
                     existing.name = cand.name.clone();
                 }
                 if existing.organization.is_none() && cand.organization.is_some() {
@@ -141,7 +141,11 @@ pub fn rank_recipients(
         b.score
             .partial_cmp(&a.score)
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.addr.to_ascii_lowercase().cmp(&b.addr.to_ascii_lowercase()))
+            .then_with(|| {
+                a.addr
+                    .to_ascii_lowercase()
+                    .cmp(&b.addr.to_ascii_lowercase())
+            })
     });
     ranked.truncate(limit);
     ranked

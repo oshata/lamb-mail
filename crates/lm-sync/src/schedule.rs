@@ -476,7 +476,10 @@ mod tests {
         let mut q = Queue::new();
         q.push(whole(1), Priority::Periodic);
         let coalesced = q.push(t(1, 7), Priority::Push);
-        assert!(coalesced, "a mailbox job was queued behind a pass covering it");
+        assert!(
+            coalesced,
+            "a mailbox job was queued behind a pass covering it"
+        );
         let j = q.pop(true).expect("a job");
         assert_eq!(j.target, whole(1));
         // ⚠ RAISED, per this type's existing rule. A push arriving behind a
@@ -825,7 +828,10 @@ mod tests {
         let mut q = Queue::new();
         let br = Breaker::new();
         let mut bucket = TokenBucket::new(4, 1.0, n);
-        assert_eq!(next_job(&mut q, &br, &Breaker::new(), &mut bucket, true, n).unwrap(), None);
+        assert_eq!(
+            next_job(&mut q, &br, &Breaker::new(), &mut bucket, true, n).unwrap(),
+            None
+        );
     }
 
     /// ⚠ A token must not be spent on a queue whose only entry is a withheld
@@ -838,7 +844,10 @@ mod tests {
         q.push(t(1, 1), Priority::Backfill);
         let br = Breaker::new();
         let mut bucket = TokenBucket::new(1, 0.0001, n);
-        assert_eq!(next_job(&mut q, &br, &Breaker::new(), &mut bucket, false, n).unwrap(), None);
+        assert_eq!(
+            next_job(&mut q, &br, &Breaker::new(), &mut bucket, false, n).unwrap(),
+            None
+        );
         // The token is still there for real work.
         q.push(t(1, 2), Priority::Interactive);
         assert!(

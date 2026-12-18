@@ -112,12 +112,17 @@ fn main() {
     let total: i64 = conn
         .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
         .unwrap();
-    check("messages ingested through the real path", total == N as i64, format!("{total}"));
+    check(
+        "messages ingested through the real path",
+        total == N as i64,
+        format!("{total}"),
+    );
 
     let with_blob: i64 = conn
         .query_row(
             "SELECT count(DISTINCT message_id) FROM message_parts WHERE blob_hash IS NOT NULL",
-            [], |r| r.get(0),
+            [],
+            |r| r.get(0),
         )
         .unwrap();
     check(
@@ -131,12 +136,23 @@ fn main() {
     //   exist: fts_body did not exist before it, so it is NULL, and every row
     //   is 'blocked'. The part blobs are untouched — they predate 0008 by seven
     //   migrations, and that is the whole question.
-    conn.execute("UPDATE messages SET fts_body = NULL, attach_text_state = 'blocked'", [])
-        .expect("simulate pre-0008");
+    conn.execute(
+        "UPDATE messages SET fts_body = NULL, attach_text_state = 'blocked'",
+        [],
+    )
+    .expect("simulate pre-0008");
     let blocked: i64 = conn
-        .query_row("SELECT count(*) FROM messages WHERE attach_text_state='blocked'", [], |r| r.get(0))
+        .query_row(
+            "SELECT count(*) FROM messages WHERE attach_text_state='blocked'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
-    check("the upgrade blocks every existing row", blocked == total, format!("{blocked}"));
+    check(
+        "the upgrade blocks every existing row",
+        blocked == total,
+        format!("{blocked}"),
+    );
 
     // ── THE MEASUREMENT: can the body be read BACK and re-derived? ──────────
     // ⚠ CONTROL KNOB. `RF_CONTROL=noblobs` deletes the blob store before the
@@ -157,7 +173,11 @@ fn main() {
         .unwrap();
     let rows = stmt
         .query_map([], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
         })
         .unwrap();
     for row in rows {
@@ -165,7 +185,9 @@ fn main() {
         if !mime.as_deref().unwrap_or("").starts_with("text/") {
             continue;
         }
-        let Ok(bytes) = blobs.get(&hash) else { continue };
+        let Ok(bytes) = blobs.get(&hash) else {
+            continue;
+        };
         recovered += 1;
         // ⚠ The blob holds DECODED bytes (06 §1 hashes the decoded form), so
         //   this is the text itself, not something needing a second decode.

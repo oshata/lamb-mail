@@ -54,7 +54,10 @@ pub fn compute_cost_micros(model: &str, usage: &Usage, is_local: bool) -> i64 {
     let total = part(usage.input_tokens, rates.input_per_mtok_micros)
         + part(usage.output_tokens, rates.output_per_mtok_micros)
         + part(usage.cache_read_tokens, rates.cache_read_per_mtok_micros)
-        + part(usage.cache_creation_tokens, rates.cache_write_per_mtok_micros);
+        + part(
+            usage.cache_creation_tokens,
+            rates.cache_write_per_mtok_micros,
+        );
     total.min(i64::MAX as i128) as i64
 }
 

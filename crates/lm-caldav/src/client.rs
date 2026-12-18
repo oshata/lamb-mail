@@ -49,8 +49,10 @@ impl<'a> CalDavClient<'a> {
             .map_err(|e| CalDavError::Url(e.to_string()))?
             .to_string();
 
-        let principal_headers =
-            self.build_headers(&[("Depth", "0"), ("Content-Type", "application/xml; charset=utf-8")]);
+        let principal_headers = self.build_headers(&[
+            ("Depth", "0"),
+            ("Content-Type", "application/xml; charset=utf-8"),
+        ]);
         let resp = self.http.dav_request(
             DavMethod::Propfind,
             &well_known,
@@ -84,8 +86,10 @@ impl<'a> CalDavClient<'a> {
             .map(|h| resolve_href(&principal_url, &h))
             .unwrap_or(principal_url);
 
-        let col_headers =
-            self.build_headers(&[("Depth", "1"), ("Content-Type", "application/xml; charset=utf-8")]);
+        let col_headers = self.build_headers(&[
+            ("Depth", "1"),
+            ("Content-Type", "application/xml; charset=utf-8"),
+        ]);
         let col_resp = self.http.dav_request(
             DavMethod::Propfind,
             &home_url,
@@ -108,12 +112,9 @@ impl<'a> CalDavClient<'a> {
             ("Depth", "1"),
             ("Content-Type", "application/xml; charset=utf-8"),
         ]);
-        let resp = self.http.dav_request(
-            DavMethod::Report,
-            collection_url,
-            &headers,
-            Some(&req_xml),
-        )?;
+        let resp =
+            self.http
+                .dav_request(DavMethod::Report, collection_url, &headers, Some(&req_xml))?;
 
         match parse_sync_collection(&resp.body, resp.status) {
             Ok(delta) => Ok(delta),
@@ -164,12 +165,9 @@ impl<'a> CalDavClient<'a> {
         ]);
         for batch in chunk_multiget_hrefs(hrefs) {
             let body = calendar_multiget_xml(batch);
-            let resp = self.http.dav_request(
-                DavMethod::Report,
-                collection_url,
-                &headers,
-                Some(&body),
-            )?;
+            let resp =
+                self.http
+                    .dav_request(DavMethod::Report, collection_url, &headers, Some(&body))?;
             Self::check_status(resp.status, &resp.body)?;
             all.extend(parse_multiget(&resp.body)?);
         }

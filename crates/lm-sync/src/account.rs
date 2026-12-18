@@ -269,7 +269,9 @@ impl Submission {
         }
         Ok(Some(Submission {
             account_id,
-            port: ep.port.unwrap_or_else(|| ep.security.default_submission_port()),
+            port: ep
+                .port
+                .unwrap_or_else(|| ep.security.default_submission_port()),
             host: ep.host,
             security: ep.security,
             username: ep.username.unwrap_or_else(|| email.to_string()),
@@ -621,18 +623,17 @@ mod tests {
         // ❗❗ THE ROW THAT EARNS `default_submission_port`. Resolving through
         // `default_port` would answer 993/143 — IMAP's — and the dispatcher
         // would open an IMAP port and fail with a protocol error at SEND time.
-        let implicit = sub(
-            r#"{"imap":{"host":"i","security":"implicit_tls"},
-                "submission":{"host":"smtp.example.com","security":"implicit_tls"}}"#,
-        )
+        let implicit = sub(r#"{"imap":{"host":"i","security":"implicit_tls"},
+                "submission":{"host":"smtp.example.com","security":"implicit_tls"}}"#)
         .unwrap()
         .unwrap();
-        assert_eq!(implicit.port, 465, "implicit TLS submission is 465, not 993");
+        assert_eq!(
+            implicit.port, 465,
+            "implicit TLS submission is 465, not 993"
+        );
 
-        let starttls = sub(
-            r#"{"imap":{"host":"i","security":"implicit_tls"},
-                "submission":{"host":"smtp.example.com","security":"start_tls"}}"#,
-        )
+        let starttls = sub(r#"{"imap":{"host":"i","security":"implicit_tls"},
+                "submission":{"host":"smtp.example.com","security":"start_tls"}}"#)
         .unwrap()
         .unwrap();
         assert_eq!(starttls.port, 587, "STARTTLS submission is 587, not 143");
@@ -651,18 +652,14 @@ mod tests {
 
     #[test]
     fn the_submission_username_defaults_to_the_address_and_can_be_overridden() {
-        let dflt = sub(
-            r#"{"imap":{"host":"i","security":"implicit_tls"},
-                "submission":{"host":"s","security":"start_tls"}}"#,
-        )
+        let dflt = sub(r#"{"imap":{"host":"i","security":"implicit_tls"},
+                "submission":{"host":"s","security":"start_tls"}}"#)
         .unwrap()
         .unwrap();
         assert_eq!(dflt.username, "me@example.com");
 
-        let over = sub(
-            r#"{"imap":{"host":"i","security":"implicit_tls"},
-                "submission":{"host":"s","security":"start_tls","username":"bob"}}"#,
-        )
+        let over = sub(r#"{"imap":{"host":"i","security":"implicit_tls"},
+                "submission":{"host":"s","security":"start_tls","username":"bob"}}"#)
         .unwrap()
         .unwrap();
         assert_eq!(over.username, "bob");
@@ -672,12 +669,19 @@ mod tests {
     fn an_unknown_submission_security_is_refused_rather_than_defaulted() {
         // ⚠⚠ The module header's rule, applied to the new field: there is no
         // cleartext variant, so "none" must not parse into one.
-        let e = sub(
-            r#"{"imap":{"host":"i","security":"implicit_tls"},
-                "submission":{"host":"s","security":"none"}}"#,
-        )
+        let e = sub(r#"{"imap":{"host":"i","security":"implicit_tls"},
+                "submission":{"host":"s","security":"none"}}"#)
         .unwrap_err();
-        assert!(matches!(e, AccountError::BadJson { column: "protocol_config", .. }), "got {e:?}");
+        assert!(
+            matches!(
+                e,
+                AccountError::BadJson {
+                    column: "protocol_config",
+                    ..
+                }
+            ),
+            "got {e:?}"
+        );
     }
 
     #[test]
@@ -757,8 +761,16 @@ mod tests {
     #[test]
     fn an_unrecognised_tag_parses_to_none_rather_than_a_default() {
         for bogus in [
-            "", "tls", "ssl", "none", "cleartext", "plaintext", "starttls", "StartTls",
-            "IMPLICIT_TLS", "start-tls",
+            "",
+            "tls",
+            "ssl",
+            "none",
+            "cleartext",
+            "plaintext",
+            "starttls",
+            "StartTls",
+            "IMPLICIT_TLS",
+            "start-tls",
         ] {
             assert_eq!(Security::parse(bogus), None, "{bogus:?} should not parse");
         }

@@ -211,13 +211,11 @@ pub fn enqueue(
     // ⚠ MAX(seq)+1 is safe only under the store's single-writer discipline.
     let seq: i64 = match subsumed.iter().map(|(_, s)| *s).min() {
         Some(earliest) => earliest,
-        None => {
-            conn.query_row(
-                "SELECT COALESCE(MAX(seq), 0) + 1 FROM operations WHERE account_id = ?1",
-                params![op.account_id],
-                |r| r.get(0),
-            )?
-        }
+        None => conn.query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM operations WHERE account_id = ?1",
+            params![op.account_id],
+            |r| r.get(0),
+        )?,
     };
 
     for (id, _) in &subsumed {
@@ -281,7 +279,11 @@ fn subsumable(conn: &Connection, op: &NewOperation) -> Result<Vec<(i64, i64)>, S
           ORDER BY seq",
     )?;
     let rows = stmt.query_map(params![op.account_id, op.mailbox_id, op.target], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+        ))
     })?;
     for row in rows {
         let (id, seq, kind) = row?;
@@ -291,7 +293,6 @@ fn subsumable(conn: &Connection, op: &NewOperation) -> Result<Vec<(i64, i64)>, S
     }
     Ok(out)
 }
-
 
 /// Read one row, refusing a kind this build does not recognise.
 ///
@@ -599,7 +600,11 @@ mod tests {
         enqueue(c, op(Some(2), OpKind::SetFlags, "m2", "k2"), NOW).unwrap();
 
         let r = ready(c, 1, NOW).unwrap();
-        assert_eq!(r.len(), 2, "§8: operations on different mailboxes replay in parallel");
+        assert_eq!(
+            r.len(),
+            2,
+            "§8: operations on different mailboxes replay in parallel"
+        );
     }
 
     #[test]
@@ -624,7 +629,9 @@ mod tests {
         let (_d, s) = store();
         let c = s.conn();
         seed(c);
-        let first = enqueue(c, op(Some(1), OpKind::SetFlags, "m1", "k1"), NOW).unwrap().id;
+        let first = enqueue(c, op(Some(1), OpKind::SetFlags, "m1", "k1"), NOW)
+            .unwrap()
+            .id;
         enqueue(c, op(Some(1), OpKind::SetFlags, "m2", "k2"), NOW).unwrap();
 
         assert!(mark_in_flight(c, first).unwrap());
@@ -669,9 +676,16 @@ mod tests {
         assert_eq!(out.subsumed.len(), 1, "the Move is swallowed by the Delete");
 
         let seq: i64 = c
-            .query_row("SELECT seq FROM operations WHERE id = ?1", params![out.id], |r| r.get(0))
+            .query_row(
+                "SELECT seq FROM operations WHERE id = ?1",
+                params![out.id],
+                |r| r.get(0),
+            )
             .unwrap();
-        assert_eq!(seq, 1, "the Delete inherits the Move's seq, not a fresh one");
+        assert_eq!(
+            seq, 1,
+            "the Delete inherits the Move's seq, not a fresh one"
+        );
     }
 
     #[test]
@@ -684,7 +698,9 @@ mod tests {
 
         assert_eq!(a.id, b.id);
         assert_eq!(b.coalesced_into, Some(a.id));
-        let n: i64 = c.query_row("SELECT COUNT(*) FROM operations", [], |r| r.get(0)).unwrap();
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM operations", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 1);
     }
 
@@ -695,7 +711,9 @@ mod tests {
         let (_d, s) = store();
         let c = s.conn();
         seed(c);
-        let id = enqueue(c, op(Some(1), OpKind::SetFlags, "m", "k"), NOW).unwrap().id;
+        let id = enqueue(c, op(Some(1), OpKind::SetFlags, "m", "k"), NOW)
+            .unwrap()
+            .id;
         assert!(mark_in_flight(c, id).unwrap());
 
         assert_eq!(recover_in_flight(c).unwrap(), 1);
@@ -716,7 +734,9 @@ mod tests {
         let (_d, s) = store();
         let c = s.conn();
         seed(c);
-        let id = enqueue(c, op(Some(1), OpKind::SetFlags, "m", "k"), NOW).unwrap().id;
+        let id = enqueue(c, op(Some(1), OpKind::SetFlags, "m", "k"), NOW)
+            .unwrap()
+            .id;
 
         assert!(mark_in_flight(c, id).unwrap(), "first claim wins");
         assert!(!mark_in_flight(c, id).unwrap(), "second claim must lose");
@@ -730,12 +750,21 @@ mod tests {
         let (_d, s) = store();
         let c = s.conn();
         seed(c);
-        let id = enqueue(c, op(Some(1), OpKind::Submit, "m", "k"), NOW).unwrap().id;
+        let id = enqueue(c, op(Some(1), OpKind::Submit, "m", "k"), NOW)
+            .unwrap()
+            .id;
         mark_in_flight(c, id).unwrap();
         defer(c, id, NOW + 30, "451 try again").unwrap();
 
-        assert!(ready(c, 1, NOW).unwrap().is_empty(), "not before its deadline");
-        assert_eq!(ready(c, 1, NOW + 30).unwrap().len(), 1, "ready once it passes");
+        assert!(
+            ready(c, 1, NOW).unwrap().is_empty(),
+            "not before its deadline"
+        );
+        assert_eq!(
+            ready(c, 1, NOW + 30).unwrap().len(),
+            1,
+            "ready once it passes"
+        );
     }
 
     /// §8: "Failure is visible ... and it does not block the rest of the queue."
@@ -744,7 +773,9 @@ mod tests {
         let (_d, s) = store();
         let c = s.conn();
         seed(c);
-        let bad = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW).unwrap().id;
+        let bad = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW)
+            .unwrap()
+            .id;
         enqueue(c, op(Some(1), OpKind::SetFlags, "m2", "k2"), NOW).unwrap();
 
         mark_in_flight(c, bad).unwrap();
@@ -786,7 +817,9 @@ mod tests {
         let (_d, s) = store();
         let c = s.conn();
         seed(c);
-        let id = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW).unwrap().id;
+        let id = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW)
+            .unwrap()
+            .id;
         assert!(hold(c, id, NOW + 10).unwrap());
 
         assert!(ready(c, 1, NOW).unwrap().is_empty());
@@ -803,7 +836,9 @@ mod tests {
         let (_d, s) = store();
         let c = s.conn();
         seed(c);
-        let id = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW).unwrap().id;
+        let id = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW)
+            .unwrap()
+            .id;
         assert!(mark_in_flight(c, id).unwrap());
         assert!(!cancel_pending(c, id).unwrap());
 
@@ -816,9 +851,15 @@ mod tests {
         let (_d, s) = store();
         let c = s.conn();
         seed(c);
-        let s1 = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW).unwrap().id;
-        let s2 = enqueue(c, op(Some(1), OpKind::Submit, "m2", "k2"), NOW).unwrap().id;
-        let f1 = enqueue(c, op(Some(1), OpKind::SetFlags, "m3", "k3"), NOW).unwrap().id;
+        let s1 = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW)
+            .unwrap()
+            .id;
+        let s2 = enqueue(c, op(Some(1), OpKind::Submit, "m2", "k2"), NOW)
+            .unwrap()
+            .id;
+        let f1 = enqueue(c, op(Some(1), OpKind::SetFlags, "m3", "k3"), NOW)
+            .unwrap()
+            .id;
 
         hold(c, s1, NOW + 25).unwrap();
         hold(c, s2, NOW + 10).unwrap();
@@ -835,9 +876,15 @@ mod tests {
         let c = s.conn();
         seed(c);
 
-        let pending_id = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW).unwrap().id;
-        let failed_id = enqueue(c, op(Some(1), OpKind::Submit, "m2", "k2"), NOW).unwrap().id;
-        let failed_del_id = enqueue(c, op(Some(1), OpKind::Submit, "m3", "k3"), NOW).unwrap().id;
+        let pending_id = enqueue(c, op(Some(1), OpKind::Submit, "m1", "k1"), NOW)
+            .unwrap()
+            .id;
+        let failed_id = enqueue(c, op(Some(1), OpKind::Submit, "m2", "k2"), NOW)
+            .unwrap()
+            .id;
+        let failed_del_id = enqueue(c, op(Some(1), OpKind::Submit, "m3", "k3"), NOW)
+            .unwrap()
+            .id;
 
         fail(c, failed_id, "550 rejected").unwrap();
         fail(c, failed_del_id, "550 gone").unwrap();

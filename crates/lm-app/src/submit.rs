@@ -41,8 +41,8 @@
 //! while committing to nothing about what the other kinds will need.
 
 use lm_store::operations;
-use lm_sync::account::Submission;
 use lm_store::StoreError;
+use lm_sync::account::Submission;
 use rusqlite::Connection;
 
 /// What the dispatcher decided to do with one attempt.
@@ -50,9 +50,14 @@ use rusqlite::Connection;
 pub enum Outcome {
     Complete,
     /// Retry after `when` (a unix timestamp), recording why.
-    Defer { when: i64, text: String },
+    Defer {
+        when: i64,
+        text: String,
+    },
     /// Terminal. `text` is surfaced to the user verbatim.
-    Fail { text: String },
+    Fail {
+        text: String,
+    },
 }
 
 /// The SMTP envelope carried in `Operation::target`.
@@ -117,7 +122,10 @@ impl Envelope {
 ///
 /// ❗ **The fallback is genuinely bad and is said out loud:** an account with no
 /// Sent mailbox gets `None`, which IS the barrier. Rare, and a real cost.
-pub fn sent_mailbox(conn: &Connection, account_id: i64) -> Result<Option<(i64, String)>, StoreError> {
+pub fn sent_mailbox(
+    conn: &Connection,
+    account_id: i64,
+) -> Result<Option<(i64, String)>, StoreError> {
     use rusqlite::OptionalExtension;
     Ok(conn
         .query_row(
@@ -349,9 +357,7 @@ pub fn discard_submission(conn: &Connection, op_id: i64) -> Result<bool, StoreEr
 /// Compute how long the dispatcher should wait before waking for the next held submission.
 pub fn next_wait(next_deadline: Option<i64>, now: i64) -> std::time::Duration {
     match next_deadline {
-        Some(d) if d > now => {
-            std::time::Duration::from_secs(((d - now) as u64).max(1)).min(TICK)
-        }
+        Some(d) if d > now => std::time::Duration::from_secs(((d - now) as u64).max(1)).min(TICK),
         _ => TICK,
     }
 }
@@ -400,49 +406,48 @@ pub fn decide(result: Result<(), SendError>, attempts: u32, now: i64) -> Outcome
         Err(SendError::Connect(e)) => decide_connect(e, attempts, now),
 
         Err(SendError::Smtp(e)) => match e {
+            // 04 §7: 4xx retries with backoff.
+            // ⚠ `permanent` is matched as `false` and `true` rather than bound and
+            // branched on, so the bool is exhausted by the compiler too.
+            E::Rejected {
+                code,
+                text,
+                permanent: false,
+            } => defer(attempts, now, format!("{code} {text}")),
 
-        // 04 §7: 4xx retries with backoff.
-        // ⚠ `permanent` is matched as `false` and `true` rather than bound and
-        // branched on, so the bool is exhausted by the compiler too.
-        E::Rejected {
-            code,
-            text,
-            permanent: false,
-        } => defer(attempts, now, format!("{code} {text}")),
+            // ❗ 04 §7: "never silently retry a 5xx; a permanent rejection retried
+            // in a loop is how users get blocked by their provider." The server's
+            // text is carried VERBATIM.
+            E::Rejected {
+                code,
+                text,
+                permanent: true,
+            } => Outcome::Fail {
+                text: format!("{code} {text}"),
+            },
 
-        // ❗ 04 §7: "never silently retry a 5xx; a permanent rejection retried
-        // in a loop is how users get blocked by their provider." The server's
-        // text is carried VERBATIM.
-        E::Rejected {
-            code,
-            text,
-            permanent: true,
-        } => Outcome::Fail {
-            text: format!("{code} {text}"),
-        },
+            // A socket, not a verdict.
+            E::Io(e) => defer(attempts, now, format!("connection failed: {e}")),
 
-        // A socket, not a verdict.
-        E::Io(e) => defer(attempts, now, format!("connection failed: {e}")),
+            // ❗ Refusing to authenticate in the clear is not retryable — retrying
+            // re-derives the same refusal, and 10 §3 offers no override.
+            E::Cleartext(m) => Outcome::Fail {
+                text: format!("refused to authenticate on an unencrypted connection: {m}"),
+            },
 
-        // ❗ Refusing to authenticate in the clear is not retryable — retrying
-        // re-derives the same refusal, and 10 §3 offers no override.
-        E::Cleartext(m) => Outcome::Fail {
-            text: format!("refused to authenticate on an unencrypted connection: {m}"),
-        },
+            // No mutually-supported AUTH mechanism. Retrying asks the same question.
+            E::NoMechanism(m) => Outcome::Fail {
+                text: format!("no supported authentication mechanism: {m}"),
+            },
 
-        // No mutually-supported AUTH mechanism. Retrying asks the same question.
-        E::NoMechanism(m) => Outcome::Fail {
-            text: format!("no supported authentication mechanism: {m}"),
-        },
-
-        // ⚠ THE ONE JUDGEMENT CALL, AND IT IS NAMED. The server said something
-        // unparseable. That is not a 4xx, so backoff has no authority behind
-        // it, and retrying an unparseable exchange in a loop is the shape §7
-        // warns about even though §7 names only 5xx. If this proves wrong in
-        // practice it is ONE row to change — which is why this is a table.
-        E::Protocol(m) => Outcome::Fail {
-            text: format!("the server's reply could not be parsed: {m}"),
-        },
+            // ⚠ THE ONE JUDGEMENT CALL, AND IT IS NAMED. The server said something
+            // unparseable. That is not a 4xx, so backoff has no authority behind
+            // it, and retrying an unparseable exchange in a loop is the shape §7
+            // warns about even though §7 names only 5xx. If this proves wrong in
+            // practice it is ONE row to change — which is why this is a table.
+            E::Protocol(m) => Outcome::Fail {
+                text: format!("the server's reply could not be parsed: {m}"),
+            },
         },
     }
 }
@@ -596,11 +601,7 @@ pub trait Queue {
 
 /// Record one decision. ⚠ The single place an [`Outcome`] becomes a row state,
 /// so the two implementations cannot drift on what "deferred" writes.
-pub fn apply_outcome(
-    conn: &Connection,
-    id: i64,
-    outcome: &Outcome,
-) -> Result<(), StoreError> {
+pub fn apply_outcome(conn: &Connection, id: i64, outcome: &Outcome) -> Result<(), StoreError> {
     match outcome {
         Outcome::Complete => operations::complete(conn, id),
         Outcome::Defer { when, text } => operations::defer(conn, id, *when, text),
@@ -836,7 +837,6 @@ pub fn connect_and_send(
     Ok(())
 }
 
-
 // ---------------------------------------------------------------------------
 // The thread
 // ---------------------------------------------------------------------------
@@ -970,15 +970,9 @@ pub fn run_account_once(
             .write_blocking(move |conn| {
                 let mut mbs = Vec::new();
                 for (submit_id, raw) in &sent_copies {
-                    if let Some((_, mb_id)) = enqueue_sent_append(
-                        conn,
-                        id,
-                        *submit_id,
-                        raw,
-                        &imap_host,
-                        &smtp_host,
-                        now,
-                    )? {
+                    if let Some((_, mb_id)) =
+                        enqueue_sent_append(conn, id, *submit_id, raw, &imap_host, &smtp_host, now)?
+                    {
                         if !mbs.contains(&mb_id) {
                             mbs.push(mb_id);
                         }
@@ -993,7 +987,6 @@ pub fn run_account_once(
     }
     Ok(Some(drained))
 }
-
 
 /// The allowed set for one pass: every configured submission host.
 ///
@@ -1014,7 +1007,12 @@ fn submission_policy(
         if let Some(sub) = sub {
             policy = policy
                 .with(&sub.host, lm_policy::HostKind::MailOrCalendar)
-                .map_err(|e| format!("account {id}: submission host {:?} is unusable: {e}", sub.host))?;
+                .map_err(|e| {
+                    format!(
+                        "account {id}: submission host {:?} is unusable: {e}",
+                        sub.host
+                    )
+                })?;
         }
     }
     Ok(policy)
@@ -1141,7 +1139,6 @@ pub fn spawn(reader: lm_store::Reader, writer: lm_store::Writer, ehlo_name: Stri
     }
 }
 
-
 /// The running dispatcher, if there is one.
 ///
 /// ⚠⚠ A `Mutex<Option<_>>` rather than a `OnceLock`, for the reason
@@ -1183,7 +1180,6 @@ pub fn stop() {
         h.shutdown();
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1288,7 +1284,9 @@ mod tests {
     #[test]
     fn a_socket_failure_defers_because_it_is_not_a_verdict() {
         let o = decide(
-            Err(SendError::Smtp(lm_smtp::Error::Io(std::io::Error::other("reset")))),
+            Err(SendError::Smtp(lm_smtp::Error::Io(std::io::Error::other(
+                "reset",
+            )))),
             0,
             NOW,
         );
@@ -1315,22 +1313,26 @@ mod tests {
         // 5m/15m. A test that hard-codes the curve stops testing that the
         // dispatcher uses THE curve and starts asserting a copy of it.
         let curve = &lm_sync::schedule::BACKOFF;
-        for attempts in 0..curve.len() {
+        for (attempts, step) in curve.iter().enumerate() {
             let o = decide(
-                Err(SendError::Smtp(lm_smtp::Error::Io(std::io::Error::other("x")))),
+                Err(SendError::Smtp(lm_smtp::Error::Io(std::io::Error::other(
+                    "x",
+                )))),
                 attempts as u32,
                 NOW,
             );
             match o {
                 Outcome::Defer { when, .. } => {
-                    assert_eq!(when, NOW + curve[attempts].as_secs() as i64)
+                    assert_eq!(when, NOW + step.as_secs() as i64)
                 }
                 other => panic!("attempts {attempts}: {other:?}"),
             }
         }
         // Far past the end — saturates, never indexes out of bounds.
         let o = decide(
-            Err(SendError::Smtp(lm_smtp::Error::Io(std::io::Error::other("x")))),
+            Err(SendError::Smtp(lm_smtp::Error::Io(std::io::Error::other(
+                "x",
+            )))),
             99_999,
             NOW,
         );
@@ -1491,9 +1493,11 @@ mod tests {
     }
 
     fn mailbox_of(conn: &Connection, id: i64) -> Option<i64> {
-        conn.query_row("SELECT mailbox_id FROM operations WHERE id = ?1", [id], |r| {
-            r.get::<_, Option<i64>>(0)
-        })
+        conn.query_row(
+            "SELECT mailbox_id FROM operations WHERE id = ?1",
+            [id],
+            |r| r.get::<_, Option<i64>>(0),
+        )
         .expect("mailbox_id")
     }
 
@@ -1505,7 +1509,11 @@ mod tests {
         let conn = s.conn();
         seed(conn);
         let out = enqueue_submission(conn, 1, &env(), b"msg", None, NOW).expect("enqueue");
-        assert_eq!(mailbox_of(conn, out.id), Some(1), "must be filed under Sent");
+        assert_eq!(
+            mailbox_of(conn, out.id),
+            Some(1),
+            "must be filed under Sent"
+        );
     }
 
     #[test]
@@ -1532,8 +1540,8 @@ mod tests {
         assert_eq!(a.id, b.id, "identical content must not queue twice");
 
         // ❗ And the deliberate resend, which the default would silently swallow.
-        let c = enqueue_submission(conn, 1, &env(), b"same", Some("draft-7".into()), NOW)
-            .expect("c");
+        let c =
+            enqueue_submission(conn, 1, &env(), b"same", Some("draft-7".into()), NOW).expect("c");
         assert_ne!(c.id, a.id, "an explicit key must queue a distinct send");
     }
 
@@ -1546,13 +1554,19 @@ mod tests {
         let conn = s.conn();
         seed(conn);
 
-        let no_to = Envelope { from: "me@e".into(), to: vec![" ".into()] };
+        let no_to = Envelope {
+            from: "me@e".into(),
+            to: vec![" ".into()],
+        };
         assert!(matches!(
             enqueue_submission(conn, 1, &no_to, b"m", None, NOW),
             Err(EnqueueError::Row(RowFault::NoRecipients))
         ));
 
-        let no_from = Envelope { from: "  ".into(), to: vec!["you@e".into()] };
+        let no_from = Envelope {
+            from: "  ".into(),
+            to: vec!["you@e".into()],
+        };
         assert!(matches!(
             enqueue_submission(conn, 1, &no_from, b"m", None, NOW),
             Err(EnqueueError::Row(RowFault::BadEnvelope(_)))
@@ -1655,9 +1669,11 @@ mod tests {
         assert_eq!(out.failed, 1);
         assert_eq!(state_of(conn, id), OpState::Failed.as_str());
         let err: String = conn
-            .query_row("SELECT last_error FROM operations WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT last_error FROM operations WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
             .expect("last_error");
         assert!(err.contains("mailbox unavailable"), "got {err:?}");
     }
@@ -1815,7 +1831,9 @@ mod tests {
         )
         .expect("seed sent");
 
-        let sub = Submission::load(conn, 1).expect("load").expect("configured");
+        let sub = Submission::load(conn, 1)
+            .expect("load")
+            .expect("configured");
         assert_eq!(sub.port, port);
 
         let env = Envelope {
@@ -1858,7 +1876,8 @@ mod tests {
         .expect("dispatch");
 
         assert_eq!(
-            out.completed, 1,
+            out.completed,
+            1,
             "the message did not complete: {out:?} — last_error: {:?}",
             conn.query_row(
                 "SELECT last_error FROM operations WHERE id = ?1",
@@ -1881,21 +1900,26 @@ mod tests {
             from: "me@e.test".into(),
             to: vec!["you@e.test".into()],
         };
-        let out = enqueue_submission_held(conn, 1, &env, b"Subject: hi\r\n\r\nhi\r\n", None, NOW, 10)
-            .expect("enqueue held");
+        let out =
+            enqueue_submission_held(conn, 1, &env, b"Subject: hi\r\n\r\nhi\r\n", None, NOW, 10)
+                .expect("enqueue held");
 
         assert!(
             operations::ready(conn, 1, NOW).expect("ready").is_empty(),
             "a held submission must not be ready before the undo window expires"
         );
-        assert!(operations::ready(conn, 1, NOW + 9).expect("ready").is_empty());
+        assert!(operations::ready(conn, 1, NOW + 9)
+            .expect("ready")
+            .is_empty());
         assert_eq!(
             operations::ready(conn, 1, NOW + 10).expect("ready").len(),
             1
         );
 
         assert!(cancel_submission(conn, out.id).expect("cancel"));
-        assert!(operations::ready(conn, 1, NOW + 10).expect("ready").is_empty());
+        assert!(operations::ready(conn, 1, NOW + 10)
+            .expect("ready")
+            .is_empty());
     }
 
     #[test]
@@ -1943,10 +1967,7 @@ mod tests {
     fn next_wait_clamps_to_hold_deadline_and_tick() {
         assert_eq!(next_wait(None, 100), TICK);
         assert_eq!(next_wait(Some(100), 100), TICK);
-        assert_eq!(
-            next_wait(Some(105), 100),
-            std::time::Duration::from_secs(5)
-        );
+        assert_eq!(next_wait(Some(105), 100), std::time::Duration::from_secs(5));
         assert_eq!(next_wait(Some(200), 100), TICK);
     }
 

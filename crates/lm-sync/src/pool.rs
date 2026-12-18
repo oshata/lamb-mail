@@ -566,7 +566,11 @@ mod tests {
         p.set_max(3);
         assert_eq!(p.max(), 3);
         p.set_max(4);
-        assert_eq!(p.max(), 4, "a reservation ended and the slot did not come back");
+        assert_eq!(
+            p.max(),
+            4,
+            "a reservation ended and the slot did not come back"
+        );
     }
 
     /// ⚠ THE CONTROL FOR THE ONE ABOVE. Adding a raising setter must not have
@@ -609,7 +613,11 @@ mod tests {
         // the next pass recomputes the configured ceiling, exactly as
         // sync_engine does — and must NOT undo what the server told us
         p.set_max(4);
-        assert_eq!(p.max(), 3, "the per-pass set_max clobbered the server limit");
+        assert_eq!(
+            p.max(),
+            3,
+            "the per-pass set_max clobbered the server limit"
+        );
         p.set_max(4);
         p.set_max(4);
         assert_eq!(p.max(), 3, "it clobbered it on a later pass instead");

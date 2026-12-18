@@ -134,7 +134,9 @@ fn main() {
     let _held = match held {
         Ok(c) => c,
         Err(_) => {
-            println!("\nWRONG: the fixture never got its first connection; nothing below is a test");
+            println!(
+                "\nWRONG: the fixture never got its first connection; nothing below is a test"
+            );
             std::process::exit(1);
         }
     };
@@ -184,7 +186,10 @@ fn main() {
                 "the pass SUCCEEDED — the server did not enforce its limit, so \
                  nothing below tests anything",
             );
-            println!("\n{} wrong", WRONG.load(std::sync::atomic::Ordering::Relaxed));
+            println!(
+                "\n{} wrong",
+                WRONG.load(std::sync::atomic::Ordering::Relaxed)
+            );
             std::process::exit(1);
         }
         Err(e) => e,

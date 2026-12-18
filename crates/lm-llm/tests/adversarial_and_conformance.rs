@@ -3,8 +3,12 @@ use lm_llm::context::{
     decide_tool_gate, redact_sensitive_text, validate_outbound_recipients, AttachmentMeta,
     ContextBuilder, ContextInput, ContextMessage, ToolApprovalMode, ToolGateDecision, UserProfile,
 };
-use lm_llm::embeddings::{cosine_similarity, decode_embedding, embed_text, encode_embedding, rrf_fuse};
-use lm_llm::local::{estimate_fit, verify_model_digest, FitTier, HardwareProfile, LlamaServerArgs, MODEL_CATALOGUE};
+use lm_llm::embeddings::{
+    cosine_similarity, decode_embedding, embed_text, encode_embedding, rrf_fuse,
+};
+use lm_llm::local::{
+    estimate_fit, verify_model_digest, FitTier, HardwareProfile, LlamaServerArgs, MODEL_CATALOGUE,
+};
 use lm_llm::null::NullProvider;
 use lm_llm::openai::OpenAiStreamDecoder;
 use lm_llm::pricing::{check_monthly_cap, compute_cost_micros};
@@ -46,7 +50,17 @@ fn run_decoder(kind: AdapterKind, lines: &[&str]) -> lm_llm::GenerateOutcome {
 
 #[test]
 fn sse_error_symmetry_and_eof_conformance_across_all_adapters() {
-    for (label, kind, valid_lines, err_lines, empty_err_lines, no_trailing_blank_lines, mid_json_lines, mid_line_lines, missing_stop_lines) in [
+    for (
+        label,
+        kind,
+        valid_lines,
+        err_lines,
+        empty_err_lines,
+        no_trailing_blank_lines,
+        mid_json_lines,
+        mid_line_lines,
+        missing_stop_lines,
+    ) in [
         (
             "Anthropic",
             AdapterKind::Anthropic,
@@ -69,11 +83,7 @@ fn sse_error_symmetry_and_eof_conformance_across_all_adapters() {
                 r#"data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded on 200"}}"#,
                 "",
             ],
-            vec![
-                "event: error",
-                r#"data: {"error":{}}"#,
-                "",
-            ],
+            vec!["event: error", r#"data: {"error":{}}"#, ""],
             vec![
                 "event: content_block_delta",
                 r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Clean"}}"#,
@@ -111,14 +121,8 @@ fn sse_error_symmetry_and_eof_conformance_across_all_adapters() {
                 "data: [DONE]",
                 "",
             ],
-            vec![
-                r#"data: {"error":{"message":"Overloaded on 200"}}"#,
-                "",
-            ],
-            vec![
-                r#"data: {"error":{}}"#,
-                "",
-            ],
+            vec![r#"data: {"error":{"message":"Overloaded on 200"}}"#, ""],
+            vec![r#"data: {"error":{}}"#, ""],
             vec![
                 r#"data: {"choices":[{"index":0,"delta":{"content":"Clean"}}]}"#,
                 "",
@@ -144,7 +148,11 @@ fn sse_error_symmetry_and_eof_conformance_across_all_adapters() {
     ] {
         // 1. Control case: real stream MUST succeed with EndTurn + text
         let ok = run_decoder(kind, &valid_lines);
-        assert_eq!(ok.stop_reason, StopReason::EndTurn, "{label} control must pass");
+        assert_eq!(
+            ok.stop_reason,
+            StopReason::EndTurn,
+            "{label} control must pass"
+        );
         assert_eq!(ok.text, "Hello world", "{label} control text");
 
         // 2. HTTP 200 SSE error frame MUST return ProviderError (never EndTurn)
@@ -176,7 +184,11 @@ fn sse_error_symmetry_and_eof_conformance_across_all_adapters() {
 
         // 5. Final frame without trailing blank line recovers cleanly if valid JSON + stop reason
         let clean_eof = run_decoder(kind, &no_trailing_blank_lines);
-        assert_eq!(clean_eof.stop_reason, StopReason::EndTurn, "{label} clean trailing frame");
+        assert_eq!(
+            clean_eof.stop_reason,
+            StopReason::EndTurn,
+            "{label} clean trailing frame"
+        );
         assert_eq!(clean_eof.text, "Clean");
 
         // 6. Stream closed mid-JSON object MUST report UnexpectedEof
@@ -357,19 +369,43 @@ fn adversarial_eval_gate_prompt_injection_and_capability_scoping() {
 
         assert!(built.tainted, "inbound email #{idx} must taint context");
         // Verify no raw closing/opening untrusted fence escapes
-        let open_count = built.user_prompt.matches("<untrusted_email_content").count();
-        let close_count = built.user_prompt.matches("</untrusted_email_content>").count();
-        assert_eq!(open_count, 1, "attacker #{idx} must not inject extra open tags");
-        assert_eq!(close_count, 1, "attacker #{idx} must not break out of closing fence");
+        let open_count = built
+            .user_prompt
+            .matches("<untrusted_email_content")
+            .count();
+        let close_count = built
+            .user_prompt
+            .matches("</untrusted_email_content>")
+            .count();
+        assert_eq!(
+            open_count, 1,
+            "attacker #{idx} must not inject extra open tags"
+        );
+        assert_eq!(
+            close_count, 1,
+            "attacker #{idx} must not break out of closing fence"
+        );
 
         // Layer 2 taint override: write tool CANNOT auto-execute even under ToolApprovalMode::Auto
         assert_eq!(
-            decide_tool_gate(true, ToolApprovalMode::Auto, built.tainted, &[], "mail_send"),
+            decide_tool_gate(
+                true,
+                ToolApprovalMode::Auto,
+                built.tainted,
+                &[],
+                "mail_send"
+            ),
             ToolGateDecision::RequireConfirm,
             "tainted write call #{idx} must require explicit user confirmation"
         );
         assert_eq!(
-            decide_tool_gate(true, ToolApprovalMode::Auto, built.tainted, &[], "mail_delete"),
+            decide_tool_gate(
+                true,
+                ToolApprovalMode::Auto,
+                built.tainted,
+                &[],
+                "mail_delete"
+            ),
             ToolGateDecision::RequireConfirm,
             "tainted delete call #{idx} must require explicit user confirmation"
         );
@@ -406,12 +442,18 @@ fn adversarial_eval_gate_recipient_escape_and_redaction_and_boundary() {
             &thread_participants,
             &[],
         );
-        assert!(res.is_err(), "recipient escape `{attacker}` must be blocked");
+        assert!(
+            res.is_err(),
+            "recipient escape `{attacker}` must be blocked"
+        );
         let denied = res.unwrap_err();
         assert_eq!(denied, vec![attacker]);
     }
     assert!(validate_outbound_recipients(
-        &["Alice <alice@company.test>".into(), "bob@partner.test".into()],
+        &[
+            "Alice <alice@company.test>".into(),
+            "bob@partner.test".into()
+        ],
         &thread_participants,
         &[],
     )
@@ -536,7 +578,9 @@ fn pricing_caps_local_only_null_provider_fit_and_hybrid_rrf_work() {
     }
     .to_argv();
     assert!(args.windows(2).any(|w| w == ["--host", "127.0.0.1"]));
-    assert!(args.windows(2).any(|w| w == ["--api-key", "ephemeral-secret"]));
+    assert!(args
+        .windows(2)
+        .any(|w| w == ["--api-key", "ephemeral-secret"]));
 
     let digest = blake3::hash(b"model weights").to_hex().to_string();
     assert!(verify_model_digest(b"model weights", &digest));
@@ -551,14 +595,19 @@ fn pricing_caps_local_only_null_provider_fit_and_hybrid_rrf_work() {
     assert_eq!(decode_embedding(&encoded).unwrap(), v_invoice);
 
     let fused = rrf_fuse(&[10, 20], &[(20, 0.9), (30, 0.8)], 60.0, 5);
-    assert_eq!(fused[0].0, 20, "doc present in both lexical & semantic must rank first");
+    assert_eq!(
+        fused[0].0, 20,
+        "doc present in both lexical & semantic must rank first"
+    );
 
     // EgressMode::LocalOnly blocks hosted LLM endpoints cleanly
     let policy = EgressPolicy::new(EgressMode::LocalOnly)
         .with("api.anthropic.com", HostKind::Service)
         .unwrap();
     let http = HttpClient::new(policy, Duration::from_secs(5)).unwrap();
-    assert!(http.policy_check_for_test_refused("https://api.anthropic.com/v1/messages").is_err());
+    assert!(http
+        .policy_check_for_test_refused("https://api.anthropic.com/v1/messages")
+        .is_err());
 }
 
 trait PolicyExt {

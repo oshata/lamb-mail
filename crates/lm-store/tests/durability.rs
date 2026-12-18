@@ -116,7 +116,10 @@ fn sigkill_mid_write_preserves_wal_integrity_and_recovers_in_flight_ops() {
         let integrity: String = conn
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .expect("integrity_check");
-        assert_eq!(integrity, "ok", "iteration {iter}: WAL corrupt after SIGKILL");
+        assert_eq!(
+            integrity, "ok",
+            "iteration {iter}: WAL corrupt after SIGKILL"
+        );
 
         let _recovered = operations::recover_in_flight(conn).expect("recover_in_flight");
         let remaining_in_flight: i64 = conn
@@ -139,7 +142,10 @@ fn sigkill_mid_write_preserves_wal_integrity_and_recovers_in_flight_ops() {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .expect("seq stats");
-        assert!(count > seen_total, "iteration {iter}: worker must commit at least one op");
+        assert!(
+            count > seen_total,
+            "iteration {iter}: worker must commit at least one op"
+        );
         seen_total = count;
         assert_eq!(min_seq, 1);
         assert_eq!(

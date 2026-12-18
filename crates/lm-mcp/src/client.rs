@@ -81,7 +81,9 @@ pub fn validate_tool_schema(schema: &Value) -> Result<(), String> {
             return Err("tool inputSchema `type` must be a string".into());
         };
         if ty_str != "object" {
-            return Err(format!("tool inputSchema root `type` must be \"object\", got `{ty_str}`"));
+            return Err(format!(
+                "tool inputSchema root `type` must be \"object\", got `{ty_str}`"
+            ));
         }
     } else if !obj.contains_key("properties") {
         return Err("tool inputSchema must declare \"type\": \"object\" or \"properties\"".into());
@@ -139,13 +141,25 @@ pub struct ToolApprovalRegistry {
 }
 
 impl ToolApprovalRegistry {
-    pub fn approve(&mut self, server_name: &str, tool_name: &str, description: &str, schema: &Value) {
+    pub fn approve(
+        &mut self,
+        server_name: &str,
+        tool_name: &str,
+        description: &str,
+        schema: &Value,
+    ) {
         let fp = tool_fingerprint(tool_name, description, schema);
         self.approved
             .insert((server_name.to_string(), tool_name.to_string()), fp);
     }
 
-    pub fn check(&self, server_name: &str, tool_name: &str, description: &str, schema: &Value) -> ApprovalStatus {
+    pub fn check(
+        &self,
+        server_name: &str,
+        tool_name: &str,
+        description: &str,
+        schema: &Value,
+    ) -> ApprovalStatus {
         let key = (server_name.to_string(), tool_name.to_string());
         let new_hash = tool_fingerprint(tool_name, description, schema);
         match self.approved.get(&key) {

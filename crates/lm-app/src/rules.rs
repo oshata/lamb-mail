@@ -121,7 +121,8 @@ pub fn list_rules(conn: &Connection) -> Result<Vec<Rule>, String> {
             })
         })
         .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 pub fn save_rule(conn: &Connection, input: &RuleInput) -> Result<i64, String> {
@@ -171,7 +172,10 @@ pub fn delete_rule(conn: &Connection, rule_id: i64) -> Result<bool, String> {
 
 fn contains_ci(haystack: &str, needle: &str) -> bool {
     let n = needle.trim();
-    !n.is_empty() && haystack.to_ascii_lowercase().contains(&n.to_ascii_lowercase())
+    !n.is_empty()
+        && haystack
+            .to_ascii_lowercase()
+            .contains(&n.to_ascii_lowercase())
 }
 
 pub fn evaluate_rule(rule: &Rule, facts: &MessageFacts) -> bool {
@@ -184,10 +188,11 @@ pub fn evaluate_rule(rule: &Rule, facts: &MessageFacts) -> bool {
         RuleCondition::Cc { value } => contains_ci(&facts.cc, value),
         RuleCondition::Subject { value } => contains_ci(&facts.subject, value),
         RuleCondition::BodyContains { value } => contains_ci(&facts.body, value),
-        RuleCondition::HeaderMatches { name, value } => facts
-            .raw_headers
-            .iter()
-            .any(|(hname, hval)| hname.eq_ignore_ascii_case(name.trim()) && contains_ci(hval, value)),
+        RuleCondition::HeaderMatches { name, value } => {
+            facts.raw_headers.iter().any(|(hname, hval)| {
+                hname.eq_ignore_ascii_case(name.trim()) && contains_ci(hval, value)
+            })
+        }
         RuleCondition::HasAttachment => facts.has_attachments,
         RuleCondition::Account { account_id } => facts.account_id == *account_id,
         RuleCondition::Mailbox { mailbox_id } => facts.mailbox_id == *mailbox_id,
@@ -352,9 +357,15 @@ pub fn apply_rules_to_message(
                         .map_err(|e| e.to_string())?;
                 }
                 RuleAction::MarkRead => {
-                    let outcome =
-                        imap_ops::set_message_flags(conn, message_id, Some(active_mb), Some(true), None, now)
-                            .map_err(|e| e.to_string())?;
+                    let outcome = imap_ops::set_message_flags(
+                        conn,
+                        message_id,
+                        Some(active_mb),
+                        Some(true),
+                        None,
+                        now,
+                    )
+                    .map_err(|e| e.to_string())?;
                     push_outcome(&mut notify, outcome);
                 }
                 RuleAction::MarkUnread => {
@@ -370,9 +381,15 @@ pub fn apply_rules_to_message(
                     push_outcome(&mut notify, outcome);
                 }
                 RuleAction::Flag => {
-                    let outcome =
-                        imap_ops::set_message_flags(conn, message_id, Some(active_mb), None, Some(true), now)
-                            .map_err(|e| e.to_string())?;
+                    let outcome = imap_ops::set_message_flags(
+                        conn,
+                        message_id,
+                        Some(active_mb),
+                        None,
+                        Some(true),
+                        now,
+                    )
+                    .map_err(|e| e.to_string())?;
                     push_outcome(&mut notify, outcome);
                 }
                 RuleAction::MarkJunk => {

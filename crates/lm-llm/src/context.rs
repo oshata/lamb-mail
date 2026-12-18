@@ -185,7 +185,15 @@ fn is_token_char(b: u8) -> bool {
 }
 
 fn redact_prefixed_tokens(text: &str) -> String {
-    const PREFIXES: &[&str] = &["sk-ant-", "sk-", "ghp_", "gho_", "github_pat_", "AKIA", "AIza"];
+    const PREFIXES: &[&str] = &[
+        "sk-ant-",
+        "sk-",
+        "ghp_",
+        "gho_",
+        "github_pat_",
+        "AKIA",
+        "AIza",
+    ];
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     let b = text.as_bytes();
@@ -319,7 +327,9 @@ pub fn wrap_untrusted_email(msg: &ContextMessage, body_slice: &str) -> String {
             ));
             if let Some(ref explicit) = att.explicit_user_text {
                 let s = escape_untrusted_fence(&redact_sensitive_text(explicit));
-                out.push_str(&format!("  <explicit_attachment_text>{s}</explicit_attachment_text>\n"));
+                out.push_str(&format!(
+                    "  <explicit_attachment_text>{s}</explicit_attachment_text>\n"
+                ));
             }
         }
         out.push_str("</attachments>\n");
@@ -369,7 +379,9 @@ pub struct ContextBuilder {
 
 impl Default for ContextBuilder {
     fn default() -> Self {
-        Self { char_budget: 32_000 }
+        Self {
+            char_budget: 32_000,
+        }
     }
 }
 
@@ -525,11 +537,15 @@ impl ContextBuilder {
         }
 
         if !input.user_instruction.trim().is_empty() {
-            parts.push(format!("<user_request>\n{}\n</user_request>", input.user_instruction.trim()));
+            parts.push(format!(
+                "<user_request>\n{}\n</user_request>",
+                input.user_instruction.trim()
+            ));
         }
 
         let user_prompt = parts.join("\n\n");
-        let total_chars = system_blocks.iter().map(|b| b.text.len()).sum::<usize>() + user_prompt.len();
+        let total_chars =
+            system_blocks.iter().map(|b| b.text.len()).sum::<usize>() + user_prompt.len();
         let estimated_tokens = total_chars.div_ceil(4);
 
         BuiltContext {

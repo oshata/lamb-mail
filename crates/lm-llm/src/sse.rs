@@ -126,8 +126,8 @@ pub fn extract_json_error(val: &Value) -> Option<String> {
 /// bare strings, numbers, booleans, and arrays cleanly with an error naming the
 /// offending frame so adapters never panic or hang).
 pub fn parse_json_object_frame(raw: &str) -> Result<Value, String> {
-    let val: Value = serde_json::from_str(raw)
-        .map_err(|e| format!("malformed JSON SSE frame ({raw}): {e}"))?;
+    let val: Value =
+        serde_json::from_str(raw).map_err(|e| format!("malformed JSON SSE frame ({raw}): {e}"))?;
     if !val.is_object() {
         return Err(format!("unexpected non-object SSE frame: {raw}"));
     }

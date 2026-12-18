@@ -91,7 +91,8 @@ pub fn estimate_fit(hw: &HardwareProfile, model: &ModelSpec) -> FitVerdict {
     let kv_budget = model.file_size_bytes / 4;
     let total_needed = model.file_size_bytes + kv_budget;
 
-    if hw.available_ram_bytes < model.min_ram_bytes && hw.vram_bytes < model.recommended_vram_bytes {
+    if hw.available_ram_bytes < model.min_ram_bytes && hw.vram_bytes < model.recommended_vram_bytes
+    {
         return FitVerdict {
             tier: FitTier::DoesNotFit,
             fitted_ctx: 0,
@@ -198,5 +199,7 @@ impl LlamaServerArgs {
 
 pub fn verify_model_digest(bytes: &[u8], expected_blake3_hex: &str) -> bool {
     let actual = blake3::hash(bytes).to_hex();
-    actual.as_str().eq_ignore_ascii_case(expected_blake3_hex.trim())
+    actual
+        .as_str()
+        .eq_ignore_ascii_case(expected_blake3_hex.trim())
 }

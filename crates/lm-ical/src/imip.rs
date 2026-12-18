@@ -79,7 +79,10 @@ fn check_alignment(
     }
 
     let Some(ref org) = event.organizer else {
-        return (false, Some("Invitation does not specify an ORGANIZER".into()));
+        return (
+            false,
+            Some("Invitation does not specify an ORGANIZER".into()),
+        );
     };
     let org_addr = extract_email(&org.addr);
     let Some(from_raw) = mail_from.map(str::trim).filter(|s| !s.is_empty()) else {

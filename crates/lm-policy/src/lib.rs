@@ -1123,7 +1123,9 @@ impl HttpClient {
                 break;
             }
             if line_buf.len() > MAX_SSE_LINE {
-                return Err(HttpError::Transport("SSE line exceeded maximum size".into()));
+                return Err(HttpError::Transport(
+                    "SSE line exceeded maximum size".into(),
+                ));
             }
             while matches!(line_buf.last(), Some(b'\n' | b'\r')) {
                 line_buf.pop();
@@ -1228,10 +1230,7 @@ mod http_tests {
             .expect_err("disallowed host must be refused");
         assert!(matches!(err, HttpError::Denied(Denied::Host { .. })));
         assert!(started.elapsed() < Duration::from_secs(2));
-        assert!(client
-            .policy
-            .check("https://cal.example.test/dav/")
-            .is_ok());
+        assert!(client.policy.check("https://cal.example.test/dav/").is_ok());
     }
 
     #[test]
