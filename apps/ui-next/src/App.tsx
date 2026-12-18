@@ -4,7 +4,7 @@ import { MESSAGES } from "./lib/messages";
 import type { MessageBody } from "./ipc/MessageBody";
 import type { ImipInvite } from "./ipc/ImipInvite";
 import type { LinkClick } from "./ipc/LinkClick";
-import { allowRemoteFrom, archiveMessages, createMailbox, deleteMessages, discardSubmission, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, markAllRead, markMessagesJunk, moveMessages, notifyDesktop, openAttachment, reconsentAccount, removeSmartMailbox, reportReady, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, setMessagesFlags, syncNow, type Loaded } from "./lib/store";
+import { allowRemoteFrom, archiveMessages, createMailbox, deleteMailbox, deleteMessages, discardSubmission, exportMessageEml, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, loadUnifiedMessages, markAllRead, markMessagesJunk, moveMessages, notifyDesktop, openAttachment, reconsentAccount, removeSmartMailbox, renameMailbox, reportReady, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, setMessagesFlags, syncNow, type Loaded, type UnifiedKind } from "./lib/store";
 import { getMarkReadDelayMs, getMinimizeOnClosePref, getNotificationsPref } from "./lib/prefs";
 import type { OutboxEntry } from "./ipc/OutboxEntry";
 import { AssistantPanel } from "./components/AssistantPanel";
@@ -25,7 +25,7 @@ import { ReadingPane } from "./components/ReadingPane";
 import { SearchField } from "./components/SearchField";
 import { describe as describeQuery, EMPTY_QUERY, isEmpty as queryIsEmpty, scopeTerm, toQueryString, type Query, type Scope } from "./lib/query";
 import { Menus } from "./components/Menus";
-import { Settings } from "./components/Settings";
+import { Settings, type SettingsTab } from "./components/Settings";
 import { Onboarding } from "./components/Onboarding";
 import type { SetupState } from "./ipc/SetupState";
 import { callHost } from "./lib/host";
@@ -81,6 +81,8 @@ export function App() {
   /** Distinct from `selfTest === null`, which now also means "nobody asked". */
   const [selfTestRunning, setSelfTestRunning] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("general");
+  const [unifiedView, setUnifiedView] = useState<UnifiedKind | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [syncingNow, setSyncingNow] = useState(false);
   const [modifier, setModifier] = useState<"ctrl" | "super">("ctrl");
@@ -581,6 +583,7 @@ export function App() {
   // fixture path, where `mailbox.id` names nothing the store knows about.
   const onSelectMailbox = useCallback((id: number, label: string) => {
     setMailbox({ id, label });
+    setUnifiedView(null);
     // ⚠ Leaving the smart mailbox too. Selecting a real mailbox is leaving the
     // saved search, and a row left highlighted would claim otherwise.
     setOpenSmart(undefined);
@@ -588,6 +591,51 @@ export function App() {
       if (p) setLoaded(p);
     });
   }, []);
+
+  const onSelectUnified = useCallback((kind: UnifiedKind) => {
+    setUnifiedView(kind);
+    setOpenSmart(undefined);
+    setQuery(EMPTY_QUERY);
+    void loadUnifiedMessages(kind, "dateReceived", 0, 200).then((p) => {
+      if (p) setLoaded(p);
+    });
+  }, []);
+
+  const onMarkAllReadMailbox = useCallback(
+    (mailboxId: number) => {
+      setActionError(null);
+      void markAllRead(mailboxId)
+        .then(() => reloadStore(false))
+        .catch((e) => setActionError(String(e)));
+    },
+    [reloadStore],
+  );
+
+  const onRenameMailbox = useCallback(
+    async (mailboxId: number, newName: string) => {
+      setActionError(null);
+      try {
+        await renameMailbox(mailboxId, newName);
+        await reloadStore(false);
+      } catch (e) {
+        setActionError(String(e));
+      }
+    },
+    [reloadStore],
+  );
+
+  const onDeleteMailbox = useCallback(
+    async (mailboxId: number) => {
+      setActionError(null);
+      try {
+        await deleteMailbox(mailboxId);
+        await reloadStore(false);
+      } catch (e) {
+        setActionError(String(e));
+      }
+    },
+    [reloadStore],
+  );
 
   /**
    * 03 §9 point 5: opening a saved search re-runs it.
@@ -1568,9 +1616,21 @@ export function App() {
 
       <div className="panes">
         {mode === "calendar" ? (
-          <CalendarView onOpenContacts={() => setMode("contacts")} />
+          <CalendarView
+            onOpenContacts={() => setMode("contacts")}
+            onOpenSync={() => {
+              setSettingsInitialTab("data");
+              setSettingsOpen(true);
+            }}
+          />
         ) : mode === "contacts" ? (
-          <ContactsView onComposeTo={onComposeTo} />
+          <ContactsView
+            onComposeTo={onComposeTo}
+            onOpenSync={() => {
+              setSettingsInitialTab("data");
+              setSettingsOpen(true);
+            }}
+          />
         ) : (
           <>
         <Sidebar
@@ -1605,6 +1665,11 @@ export function App() {
                 onSelect: onSelectMailbox,
                 onMoveMessages,
                 onCreateMailbox,
+                unifiedView,
+                onSelectUnified,
+                onMarkAllReadMailbox,
+                onRenameMailbox,
+                onDeleteMailbox,
               }
             : {})}
           expanded={expanded}
@@ -1718,6 +1783,10 @@ export function App() {
           onToggleFlag={onToggleFlagSelected}
           onSaveAttachment={(msgId, partId) => void onSaveAttachment(msgId, partId)}
           onOpenAttachment={(msgId, partId) => void onOpenAttachment(msgId, partId)}
+          onReply={onReplySelected}
+          onReplyAll={onReplyAllSelected}
+          onForward={onForwardSelected}
+          {...(source === "store" ? { onExportEml: exportMessageEml } : {})}
         />
         {assistantOpen && (
           <AssistantPanel
@@ -1879,7 +1948,11 @@ export function App() {
       {settingsOpen && (
         <Settings
           state={menuState}
-          onClose={() => setSettingsOpen(false)}
+          initialTab={settingsInitialTab}
+          onClose={() => {
+            setSettingsOpen(false);
+            setSettingsInitialTab("general");
+          }}
           setMenubar={setMenubar}
           setAddresses={setAddresses}
           setTheme={(t) => setTheme(t)}
@@ -1914,7 +1987,7 @@ export function App() {
             aria-label="About Lamb Mail"
           >
             <h2>Lamb Mail</h2>
-            <p className="about-ver">Version 0.2.1</p>
+            <p className="about-ver">Version 0.2.2</p>
             <p className="about-desc">
               Local-first desktop email, calendar, and contacts for Linux.
             </p>

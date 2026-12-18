@@ -27,6 +27,7 @@ import {
 } from "../lib/prefs";
 import { callHost } from "../lib/host";
 import {
+  applyAppimageUpdate,
   checkForUpdates,
   clearPreviousRecipients,
   deleteMcpServer,
@@ -49,6 +50,8 @@ import {
   saveMcpServer,
   saveProviderProfile,
   setAutostart,
+  syncCaldavSource,
+  syncCarddavSource,
   type AiSettingsDraft,
 } from "../lib/store";
 import type { DesktopIntegrationStatusDto } from "../ipc/DesktopIntegrationStatusDto";
@@ -75,9 +78,10 @@ interface Props {
   readonly onAccountsChanged: () => void;
   /** 10 §2.3's re-consent, owned by the shell because it opens a browser. */
   readonly onReconsent: (a: AccountStatus) => void;
+  readonly initialTab?: SettingsTab;
 }
 
-type SettingsTab =
+export type SettingsTab =
   | "general"
   | "accounts"
   | "composing"
@@ -123,10 +127,11 @@ export function Settings({
   accounts,
   onAccountsChanged,
   onReconsent,
+  initialTab = "general",
 }: Props) {
   const sheet = useRef<HTMLDivElement | null>(null);
   const returnTo = useRef<Element | null>(null);
-  const [tab, setTab] = useState<SettingsTab>("general");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [undoSecs, setUndoSecs] = useState<number>(() => getUndoHoldSecs());
   const [sigAccountId, setSigAccountId] = useState<string>("");
   const [sigText, setSigText] = useState<string>("");
@@ -177,6 +182,13 @@ export function Settings({
   const [tbInput, setTbInput] = useState("");
   const [vcardInput, setVcardInput] = useState("");
   const [importStatus, setImportStatus] = useState("");
+  const [davUrl, setDavUrl] = useState("");
+  const [davUser, setDavUser] = useState("");
+  const [davPass, setDavPass] = useState("");
+  const [davStatus, setDavStatus] = useState("");
+  const [davBusy, setDavBusy] = useState(false);
+  const [updateApplyStatus, setUpdateApplyStatus] = useState("");
+  const [updateBusy, setUpdateBusy] = useState(false);
   const [desktopStatus, setDesktopStatus] = useState<DesktopIntegrationStatusDto | null>(null);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResultDto | null>(null);
   const [updateErr, setUpdateErr] = useState("");
@@ -1134,6 +1146,90 @@ export function Settings({
                 />
                 {importStatus && <p className="prefs-note">{importStatus}</p>}
               </div>
+
+              <div className="prefs-divider" />
+
+              <h3 className="prefs-subhead">CalDAV &amp; CardDAV Sync</h3>
+              <div className="settings-stack">
+                <div className="dav-presets">
+                  {[
+                    { label: "iCloud", url: "https://caldav.icloud.com/" },
+                    { label: "Fastmail", url: "https://caldav.fastmail.com/" },
+                    { label: "Nextcloud", url: "https://cloud.example.com/remote.php/dav/" },
+                    { label: ".ics Feed", url: "https://example.com/calendar.ics" },
+                  ].map((pr) => (
+                    <button
+                      key={pr.label}
+                      type="button"
+                      className="btn ob-provider-pill"
+                      onClick={() => setDavUrl(pr.url)}
+                    >
+                      {pr.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="settings-inline-form">
+                  <input
+                    type="text"
+                    placeholder="CalDAV / CardDAV server or .ics URL"
+                    value={davUrl}
+                    onChange={(e) => setDavUrl(e.target.value)}
+                  />
+                </div>
+                <div className="settings-inline-form">
+                  <input
+                    type="text"
+                    placeholder="Username (email)"
+                    value={davUser}
+                    onChange={(e) => setDavUser(e.target.value)}
+                  />
+                  <input
+                    type="password"
+                    placeholder="App password"
+                    value={davPass}
+                    onChange={(e) => setDavPass(e.target.value)}
+                  />
+                </div>
+                <div className="settings-form-actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={davBusy || !davUrl.trim()}
+                    onClick={() => {
+                      setDavBusy(true);
+                      setDavStatus("");
+                      void syncCaldavSource(davUrl.trim(), davUser.trim(), davPass)
+                        .then((msg) => setDavStatus(msg))
+                        .catch((e) => setDavStatus(String(e)))
+                        .finally(() => {
+                          setDavPass("");
+                          setDavBusy(false);
+                        });
+                    }}
+                  >
+                    Sync CalDAV / .ics
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={davBusy || !davUrl.trim()}
+                    onClick={() => {
+                      setDavBusy(true);
+                      setDavStatus("");
+                      void syncCarddavSource(davUrl.trim(), davUser.trim(), davPass)
+                        .then((msg) => setDavStatus(msg))
+                        .catch((e) => setDavStatus(String(e)))
+                        .finally(() => {
+                          setDavPass("");
+                          setDavBusy(false);
+                        });
+                    }}
+                  >
+                    Sync CardDAV
+                  </button>
+                </div>
+                {davStatus && <p className="prefs-note">{davStatus}</p>}
+              </div>
             </>
           )}
 
@@ -1162,6 +1258,24 @@ export function Settings({
                         : `Up to date (v${updateResult.currentVersion}, mode: ${updateResult.mode})`}
                   </p>
                 )}
+                {updateResult?.updateAvailable && updateResult.latestVersion && (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={updateBusy}
+                    onClick={() => {
+                      setUpdateBusy(true);
+                      setUpdateApplyStatus("");
+                      void applyAppimageUpdate(updateResult.latestVersion!)
+                        .then((path) => setUpdateApplyStatus(`Verified & saved: ${path}`))
+                        .catch((e) => setUpdateApplyStatus(String(e)))
+                        .finally(() => setUpdateBusy(false));
+                    }}
+                  >
+                    {updateBusy ? "Downloading…" : "Download & Verify Update"}
+                  </button>
+                )}
+                {updateApplyStatus && <p className="prefs-note">{updateApplyStatus}</p>}
               </div>
 
               <span className="prefs-label">Desktop launcher:</span>

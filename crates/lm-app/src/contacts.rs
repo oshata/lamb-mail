@@ -82,6 +82,203 @@ pub fn ensure_default_address_book(conn: &Connection) -> Result<i64, StoreError>
     Ok(conn.last_insert_rowid())
 }
 
+fn b64_encode_auth(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 63) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn extract_host_only(url: &str) -> Option<String> {
+    let after = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let authority = after.split('/').next()?;
+    let host_port = authority.rsplit('@').next()?;
+    if host_port.starts_with('[') {
+        let end = host_port.find(']')?;
+        Some(host_port[1..end].to_string())
+    } else {
+        Some(host_port.split(':').next()?.to_string())
+    }
+}
+
+/// Sync contacts from a remote CardDAV server into SQLite.
+/// Respects egress policy (refuses in `local-only` mode).
+pub fn sync_carddav(
+    conn: &Connection,
+    raw_url: &str,
+    username: &str,
+    password: &str,
+) -> Result<String, String> {
+    let settings = crate::ai::get_ai_settings(conn).map_err(|e| e.to_string())?;
+    if settings.egress_mode == "local-only" {
+        return Err("CardDAV sync is disabled in local-only mode.".into());
+    }
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err("CardDAV URL is required.".into());
+    }
+    let host = extract_host_only(trimmed).ok_or_else(|| "Invalid CardDAV URL.".to_string())?;
+    let mut policy = lm_policy::EgressPolicy::new(lm_policy::EgressMode::Configured);
+    policy
+        .allow(&host, lm_policy::HostKind::MailOrCalendar)
+        .map_err(|e| e.to_string())?;
+    let http = lm_policy::HttpClient::new(policy, std::time::Duration::from_secs(20))
+        .map_err(|e| e.to_string())?;
+    let auth = if !username.trim().is_empty() {
+        Some(format!(
+            "Basic {}",
+            b64_encode_auth(format!("{}:{}", username.trim(), password).as_bytes())
+        ))
+    } else {
+        None
+    };
+
+    let client = lm_carddav::CardDavClient::new(&http, auth);
+    let books = client.discover(trimmed).map_err(|e| e.to_string())?;
+    let mut book_count = 0usize;
+    let mut contact_count = 0usize;
+    for book in books {
+        let existing_id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM address_books WHERE url = ?1 LIMIT 1",
+                [&book.url],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let ab_id = match existing_id {
+            Some(id) => id,
+            None => {
+                conn.execute(
+                    "INSERT INTO address_books (account_id, name, url, sync_token, read_only)
+                     VALUES (NULL, ?1, ?2, ?3, ?4)",
+                    params![
+                        book.display_name,
+                        book.url,
+                        book.sync_token,
+                        if book.read_only { 1i64 } else { 0i64 }
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+                conn.last_insert_rowid()
+            }
+        };
+        let delta = client
+            .sync_collection(&book.url, None)
+            .map_err(|e| e.to_string())?;
+        let hrefs: Vec<String> = delta.changed.into_iter().map(|(h, _)| h).collect();
+        if !hrefs.is_empty() {
+            let resources = client
+                .fetch_multiget(&book.url, &hrefs)
+                .map_err(|e| e.to_string())?;
+            for res in resources {
+                let Ok(card) = lm_carddav::vcard::parse_vcard(&res.vcard_data) else {
+                    continue;
+                };
+                let uid = card.uid.clone().unwrap_or_else(|| res.href.clone());
+                let display = card
+                    .display_name
+                    .clone()
+                    .or_else(|| {
+                        let full = [
+                            card.given_name.as_deref().unwrap_or(""),
+                            card.family_name.as_deref().unwrap_or(""),
+                        ]
+                        .join(" ")
+                        .trim()
+                        .to_string();
+                        (!full.is_empty()).then_some(full)
+                    })
+                    .unwrap_or_else(|| "Contact".to_string());
+                let existing_cid: Option<i64> = conn
+                    .query_row(
+                        "SELECT id FROM contacts WHERE address_book_id = ?1 AND uid = ?2",
+                        params![ab_id, uid],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(|e| e.to_string())?;
+                let cid = if let Some(id) = existing_cid {
+                    conn.execute(
+                        "UPDATE contacts SET display_name=?2, given_name=?3, family_name=?4, organization=?5, title=?6, birthday=?7, raw_vcard=?8, etag=?9 WHERE id=?1",
+                        params![
+                            id,
+                            display,
+                            card.given_name,
+                            card.family_name,
+                            card.organization,
+                            card.title,
+                            card.birthday,
+                            res.vcard_data,
+                            res.etag
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    let _ =
+                        conn.execute("DELETE FROM contact_addresses WHERE contact_id = ?1", [id]);
+                    id
+                } else {
+                    conn.execute(
+                        "INSERT INTO contacts (address_book_id, uid, href, etag, display_name, given_name, family_name, organization, title, birthday, is_vip, raw_vcard)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11)",
+                        params![
+                            ab_id,
+                            uid,
+                            res.href,
+                            res.etag,
+                            display,
+                            card.given_name,
+                            card.family_name,
+                            card.organization,
+                            card.title,
+                            card.birthday,
+                            res.vcard_data
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    conn.last_insert_rowid()
+                };
+                for (i, em) in card.emails.iter().enumerate() {
+                    let _ = conn.execute(
+                        "INSERT INTO contact_addresses (contact_id, kind, value, is_preferred) VALUES (?1, 'email', ?2, ?3)",
+                        params![cid, em.value, if i == 0 { 1i64 } else { 0i64 }],
+                    );
+                }
+                for (i, ph) in card.phones.iter().enumerate() {
+                    let _ = conn.execute(
+                        "INSERT INTO contact_addresses (contact_id, kind, value, is_preferred) VALUES (?1, 'tel', ?2, ?3)",
+                        params![cid, ph.value, if i == 0 { 1i64 } else { 0i64 }],
+                    );
+                }
+                contact_count += 1;
+            }
+        }
+        book_count += 1;
+    }
+    Ok(format!(
+        "Synced {book_count} address book(s), {contact_count} contact(s)."
+    ))
+}
+
 pub fn list_contacts(conn: &Connection) -> Result<Vec<ContactInfo>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, address_book_id, uid, COALESCE(display_name, ''), given_name, family_name,

@@ -1128,3 +1128,73 @@ export async function setAutostart(enabled: boolean): Promise<boolean> {
   if (!invoke) return false;
   return Boolean((await invoke("set_autostart", { enabled })) as boolean);
 }
+
+export type UnifiedKind = "all_inboxes" | "flagged" | "unread";
+
+export async function loadUnifiedMessages(
+  kind: UnifiedKind,
+  sort: Sort,
+  offset: number,
+  limit: number,
+): Promise<Loaded | undefined> {
+  const invoke = invoker();
+  if (!invoke) return undefined;
+  try {
+    const page = (await invoke("list_unified_messages", {
+      kind,
+      sort,
+      offset,
+      limit,
+    })) as ListPage;
+    return {
+      messages: page.rows.map((r) => rowToMessage(r)),
+      total: Number(page.total),
+    };
+  } catch (e) {
+    return { messages: [], total: 0, error: String(e) };
+  }
+}
+
+export async function renameMailbox(mailboxId: number, newName: string): Promise<void> {
+  const invoke = invoker();
+  if (!invoke) throw new Error("not running in the app");
+  await invoke("rename_mailbox", { mailboxId, newName });
+}
+
+export async function deleteMailbox(mailboxId: number): Promise<void> {
+  const invoke = invoker();
+  if (!invoke) throw new Error("not running in the app");
+  await invoke("delete_mailbox", { mailboxId });
+}
+
+export async function syncCaldavSource(
+  url: string,
+  username: string,
+  password: string,
+): Promise<string> {
+  const invoke = invoker();
+  if (!invoke) throw new Error("not running in the app");
+  return String((await invoke("sync_caldav_source", { url, username, password })) as string);
+}
+
+export async function syncCarddavSource(
+  url: string,
+  username: string,
+  password: string,
+): Promise<string> {
+  const invoke = invoker();
+  if (!invoke) throw new Error("not running in the app");
+  return String((await invoke("sync_carddav_source", { url, username, password })) as string);
+}
+
+export async function exportMessageEml(messageId: number): Promise<string> {
+  const invoke = invoker();
+  if (!invoke) throw new Error("not running in the app");
+  return String((await invoke("export_message_eml", { messageId })) as string);
+}
+
+export async function applyAppimageUpdate(version: string): Promise<string> {
+  const invoke = invoker();
+  if (!invoke) throw new Error("not running in the app");
+  return String((await invoke("apply_appimage_update", { version })) as string);
+}

@@ -61,8 +61,10 @@ function initialsOf(name: string): string {
 
 export function ContactsView({
   onComposeTo,
+  onOpenSync,
 }: {
   readonly onComposeTo: (email: string) => void;
+  readonly onOpenSync?: () => void;
 }) {
   const [contacts, setContacts] = useState<readonly ContactInfo[]>([]);
   const [query, setQuery] = useState("");
@@ -202,9 +204,16 @@ export function ContactsView({
         <div className="contacts-rail-top">
           <div className="contacts-rail-hdr">
             <span>Contacts</span>
-            <button type="button" className="btn" onClick={startNew}>
-              + New
-            </button>
+            <div className="contacts-hdr-btns">
+              {onOpenSync && (
+                <button type="button" className="btn" onClick={onOpenSync}>
+                  Sync
+                </button>
+              )}
+              <button type="button" className="btn" onClick={startNew}>
+                + New
+              </button>
+            </div>
           </div>
           <div className="contacts-search">
             <Icon name="search" size={13} />

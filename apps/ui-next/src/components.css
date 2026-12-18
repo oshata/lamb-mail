@@ -2458,3 +2458,53 @@
 .chip-act:hover {
   background: var(--fill-hover);
 }
+
+/* --- v0.2.2 Reading Pane Inline Action Bar & Sync Presets --- */
+.rp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--separator);
+}
+.rp-act-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--separator);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.rp-act-btn:hover {
+  background: var(--fill-hover);
+}
+.rp-act-spacer {
+  flex: 1 1 auto;
+}
+.rp-zoom-lbl {
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+  min-width: 34px;
+  text-align: center;
+}
+.rp-export-note {
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+}
+.dav-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.contacts-hdr-btns {
+  display: inline-flex;
+  gap: 4px;
+}

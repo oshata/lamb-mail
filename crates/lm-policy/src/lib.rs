@@ -1046,6 +1046,64 @@ impl HttpClient {
         Ok((content_type, buf))
     }
 
+    /// Execute a policy-checked HTTP GET with a User-Agent header, following up
+    /// to `max_redirects` redirects ONLY when each hop passes `self.policy.check`.
+    pub fn get_bytes_checked(
+        &self,
+        url: &str,
+        user_agent: &str,
+        max_bytes: usize,
+        max_redirects: usize,
+    ) -> Result<(String, Vec<u8>), HttpError> {
+        let mut current = url.to_string();
+        for _ in 0..=max_redirects {
+            self.policy.check(&current).map_err(HttpError::Denied)?;
+            let resp = self
+                .inner
+                .get(&current)
+                .header(reqwest::header::USER_AGENT, user_agent)
+                .send()
+                .map_err(|e| HttpError::Transport(e.to_string()))?;
+            let status = resp.status();
+            if status.is_redirection() {
+                let loc = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| HttpError::Transport("redirect without Location".into()))?;
+                let next = Url::parse(&current)
+                    .and_then(|base| base.join(loc))
+                    .map_err(|e| HttpError::Transport(format!("bad redirect URL: {e}")))?;
+                current = next.to_string();
+                continue;
+            }
+            let code = status.as_u16();
+            if !status.is_success() {
+                let mut body = resp.text().unwrap_or_default();
+                body.truncate(MAX_ERROR_BODY);
+                return Err(HttpError::Status { code, body });
+            }
+            let content_type = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.split(';').next())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+            let limit = (max_bytes as u64).saturating_add(1);
+            let mut buf = Vec::new();
+            std::io::Read::take(resp, limit)
+                .read_to_end(&mut buf)
+                .map_err(|e| HttpError::Transport(e.to_string()))?;
+            if buf.len() > max_bytes {
+                return Err(HttpError::Transport("response exceeds byte limit".into()));
+            }
+            return Ok((content_type, buf));
+        }
+        Err(HttpError::Transport("too many redirects".into()))
+    }
+
     /// Execute a policy-checked HTTP GET expecting a JSON response.
     pub fn get_json(&self, url: &str, headers: &[(&str, &str)]) -> Result<JsonResponse, HttpError> {
         self.json_request(reqwest::Method::GET, url, headers, None)

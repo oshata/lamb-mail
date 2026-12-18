@@ -8,6 +8,7 @@ const BACKDROP_KEY = "lm-mail:backdrop";
 const NOTIF_KEY = "lm-mail:notifications";
 const MARK_READ_DELAY_KEY = "lm-mail:mark-read-delay-ms";
 const MINIMIZE_ON_CLOSE_KEY = "lm-mail:minimize-on-close";
+const READER_ZOOM_KEY = "lm-mail:reader-zoom";
 
 export const MARK_READ_DELAY_OPTIONS = [
   { label: "Immediately", ms: 0 },
@@ -187,6 +188,25 @@ export function getMinimizeOnClosePref(): boolean {
 export function setMinimizeOnClosePref(on: boolean): void {
   try {
     localStorage.setItem(MINIMIZE_ON_CLOSE_KEY, on ? "true" : "false");
+  } catch {
+    // ignore
+  }
+}
+
+export function getReaderZoomPref(): number {
+  try {
+    const raw = Number(localStorage.getItem(READER_ZOOM_KEY));
+    if (Number.isFinite(raw) && raw >= 85 && raw <= 150) return raw;
+  } catch {
+    // ignore
+  }
+  return 100;
+}
+
+export function setReaderZoomPref(pct: number): void {
+  const clamped = Math.max(85, Math.min(150, Math.round(pct)));
+  try {
+    localStorage.setItem(READER_ZOOM_KEY, String(clamped));
   } catch {
     // ignore
   }

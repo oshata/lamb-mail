@@ -146,7 +146,31 @@ pub fn mailboxes(conn: &rusqlite::Connection) -> Result<Vec<MailboxRow>, rusqlit
                   WHERE mm.mailbox_id = mb.id AND (m.flags & 1) = 0)
            FROM mailboxes mb
            JOIN accounts a ON a.id = mb.account_id
-          ORDER BY mb.account_id, mb.sort_order, mb.path",
+          ORDER BY mb.account_id,
+            CASE COALESCE(NULLIF(mb.role, ''),
+              CASE LOWER(mb.name)
+                WHEN 'inbox' THEN 'inbox'
+                WHEN 'drafts' THEN 'drafts'
+                WHEN 'sent' THEN 'sent'
+                WHEN 'sent messages' THEN 'sent'
+                WHEN 'archive' THEN 'archive'
+                WHEN 'junk' THEN 'junk'
+                WHEN 'spam' THEN 'junk'
+                WHEN 'trash' THEN 'trash'
+                WHEN 'deleted messages' THEN 'trash'
+                ELSE ''
+              END)
+              WHEN 'inbox' THEN 0
+              WHEN 'drafts' THEN 1
+              WHEN 'sent' THEN 2
+              WHEN 'archive' THEN 3
+              WHEN 'junk' THEN 4
+              WHEN 'trash' THEN 5
+              ELSE 6
+            END,
+            mb.sort_order,
+            LOWER(mb.name),
+            mb.path",
     )?;
     let rows = stmt
         .query_map([], |r| {
@@ -209,6 +233,67 @@ fn order_by(conn: &rusqlite::Connection, sort: Sort) -> (String, Option<String>)
             None,
         ),
     }
+}
+
+/// One page across a unified favourite view: `"all_inboxes"`, `"flagged"`, or `"unread"`.
+pub fn unified_page(
+    conn: &rusqlite::Connection,
+    kind: &str,
+    sort: Sort,
+    offset: i64,
+    limit: i64,
+) -> Result<ListPage, rusqlite::Error> {
+    let limit = limit.clamp(1, 500);
+    let offset = offset.max(0);
+    let where_clause = match kind {
+        "all_inboxes" => {
+            "EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id \
+             WHERE mm.message_id = m.id AND (mb.role = 'inbox' OR LOWER(mb.name) = 'inbox'))"
+        }
+        "flagged" => "(m.flags & 4) != 0",
+        "unread" => "(m.flags & 1) = 0",
+        _ => "0 = 1",
+    };
+    let order = match sort {
+        Sort::DateReceived => "m.date_received DESC, m.id DESC",
+        Sort::Sender => "LOWER(COALESCE(m.sender_display, '')), m.date_received DESC, m.id DESC",
+    };
+
+    let count_sql = format!("SELECT count(*) FROM messages m WHERE {where_clause}");
+    let total: i64 = conn.query_row(&count_sql, [], |r| r.get(0))?;
+
+    let sql = format!(
+        "SELECT m.id, m.sender_display, m.sender_name, m.sender_addr, m.subject,
+                m.preview, m.date_received, m.flags, m.has_attachments, m.thread_id
+           FROM messages m
+          WHERE {where_clause}
+          ORDER BY {order}
+          LIMIT ?1 OFFSET ?2"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt
+        .query_map(rusqlite::params![limit, offset], |r| {
+            Ok(ListRow {
+                id: r.get(0)?,
+                sender_display: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                sender_name: r.get(2)?,
+                sender_addr: r.get(3)?,
+                subject: r.get(4)?,
+                preview: r.get(5)?,
+                date_received: r.get::<_, Option<i64>>(6)?.unwrap_or(0),
+                flags: r.get(7)?,
+                has_attachments: r.get::<_, i64>(8)? != 0,
+                thread_id: r.get(9)?,
+                thread_count: None,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ListPage {
+        rows,
+        total,
+        offset,
+        sort_key_slot: None,
+    })
 }
 
 /// One page of a mailbox.
@@ -1046,5 +1131,49 @@ mod mailbox_tests {
             "an unthreaded message was not keyed by its negated id"
         );
         assert_eq!(drift(c), 0);
+    }
+
+    #[test]
+    fn mailboxes_sort_by_semantic_role_and_unified_views_filter_correctly() {
+        let (_d, s) = tests_support::store();
+        let c = s.conn();
+        c.execute("UPDATE mailboxes SET role = NULL WHERE id = 2", [])
+            .unwrap();
+        c.execute(
+            "INSERT INTO mailboxes (id, account_id, name, path, role, delimiter)
+             VALUES (3, 1, 'Sent', 'Sent', 'sent', '/'),
+                    (4, 1, 'Trash', 'Trash', 'trash', '/'),
+                    (5, 1, 'Drafts', 'Drafts', 'drafts', '/')",
+            [],
+        )
+        .unwrap();
+        let ordered = mailboxes(c).unwrap();
+        let names: Vec<&str> = ordered.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, vec!["INBOX", "Drafts", "Sent", "Archive", "Trash"]);
+
+        tests_support::add(c, 1, "Ann", "in inbox", 100);
+        tests_support::add(c, 2, "Bob", "in archive", 200);
+        c.execute(
+            "UPDATE messages SET flags = 4 WHERE subject = 'in inbox'",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE messages SET flags = 1 WHERE subject = 'in archive'",
+            [],
+        )
+        .unwrap();
+
+        let all_in = unified_page(c, "all_inboxes", Sort::DateReceived, 0, 20).unwrap();
+        assert_eq!(all_in.total, 1);
+        assert_eq!(all_in.rows[0].subject.as_deref(), Some("in inbox"));
+
+        let flagged = unified_page(c, "flagged", Sort::DateReceived, 0, 20).unwrap();
+        assert_eq!(flagged.total, 1);
+        assert_eq!(flagged.rows[0].subject.as_deref(), Some("in inbox"));
+
+        let unread = unified_page(c, "unread", Sort::DateReceived, 0, 20).unwrap();
+        assert_eq!(unread.total, 1);
+        assert_eq!(unread.rows[0].subject.as_deref(), Some("in inbox"));
     }
 }

@@ -3318,16 +3318,204 @@ async fn check_for_updates(
             .parent()
             .map(std::path::PathBuf::from)
     });
-    state
+    let td_clone = target_dir.clone();
+    let fallback = state
         .reader
         .read(&token, move |conn| {
             Ok(updater::check_for_updates(
                 conn,
                 env!("CARGO_PKG_VERSION"),
                 None,
-                target_dir.as_deref(),
+                td_clone.as_deref(),
             ))
         })
+        .await
+        .map_err(|e| e.to_string())??;
+    if fallback.blocked_reason.is_some() {
+        return Ok(fallback);
+    }
+    let live = tokio::task::spawn_blocking(move || {
+        updater::check_github_latest(env!("CARGO_PKG_VERSION"), target_dir.as_deref())
+    })
+    .await
+    .ok()
+    .flatten();
+    Ok(live.unwrap_or(fallback))
+}
+
+#[tauri::command]
+async fn list_unified_messages(
+    state: tauri::State<'_, StoreHandles>,
+    kind: String,
+    sort: list::Sort,
+    offset: i64,
+    limit: i64,
+) -> Result<list::ListPage, String> {
+    let token = tokio_util::sync::CancellationToken::new();
+    state
+        .reader
+        .read(&token, move |conn| {
+            list::unified_page(conn, &kind, sort, offset, limit).map_err(lm_store::StoreError::from)
+        })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn rename_mailbox(
+    state: tauri::State<'_, StoreHandles>,
+    mailbox_id: i64,
+    new_name: String,
+) -> Result<(), String> {
+    let trimmed = new_name.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("folder name is required".into());
+    }
+    state
+        .writer
+        .write(move |conn| {
+            let role: Option<String> = conn
+                .query_row(
+                    "SELECT role FROM mailboxes WHERE id = ?1",
+                    [mailbox_id],
+                    |r| r.get(0),
+                )
+                .ok()
+                .flatten();
+            if matches!(
+                role.as_deref(),
+                Some("inbox" | "sent" | "drafts" | "archive" | "junk" | "trash")
+            ) {
+                return Ok(Err("cannot rename a system folder".to_string()));
+            }
+            if let Err(e) = conn.execute(
+                "UPDATE mailboxes SET name = ?2, path = ?2 WHERE id = ?1",
+                rusqlite::params![mailbox_id, trimmed],
+            ) {
+                return Ok(Err(e.to_string()));
+            }
+            Ok(Ok(()))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn delete_mailbox(
+    state: tauri::State<'_, StoreHandles>,
+    mailbox_id: i64,
+) -> Result<(), String> {
+    state
+        .writer
+        .write(move |conn| {
+            let role: Option<String> = conn
+                .query_row(
+                    "SELECT role FROM mailboxes WHERE id = ?1",
+                    [mailbox_id],
+                    |r| r.get(0),
+                )
+                .ok()
+                .flatten();
+            if matches!(
+                role.as_deref(),
+                Some("inbox" | "sent" | "drafts" | "archive" | "junk" | "trash")
+            ) {
+                return Ok(Err("cannot delete a system folder".to_string()));
+            }
+            if let Err(e) = conn.execute("DELETE FROM mailboxes WHERE id = ?1", [mailbox_id]) {
+                return Ok(Err(e.to_string()));
+            }
+            Ok(Ok(()))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn sync_caldav_source(
+    state: tauri::State<'_, StoreHandles>,
+    url: String,
+    username: String,
+    password: String,
+) -> Result<String, String> {
+    let writer = state.writer.clone();
+    let now = unix_now();
+    tokio::task::spawn_blocking(move || {
+        writer
+            .write_blocking(move |conn| {
+                Ok(calendar::sync_caldav_or_ics(
+                    conn, &url, &username, &password, now,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn sync_carddav_source(
+    state: tauri::State<'_, StoreHandles>,
+    url: String,
+    username: String,
+    password: String,
+) -> Result<String, String> {
+    let writer = state.writer.clone();
+    tokio::task::spawn_blocking(move || {
+        writer
+            .write_blocking(move |conn| {
+                Ok(contacts::sync_carddav(conn, &url, &username, &password))
+            })
+            .map_err(|e| e.to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn export_message_eml(
+    state: tauri::State<'_, StoreHandles>,
+    message_id: i64,
+) -> Result<String, String> {
+    let token = tokio_util::sync::CancellationToken::new();
+    let blobs = state.blobs.clone();
+    let dest_dir = body::default_downloads_dir();
+    state
+        .reader
+        .read(&token, move |conn| {
+            Ok(body::export_eml_to_dir(conn, &blobs, message_id, &dest_dir))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn apply_appimage_update(
+    state: tauri::State<'_, StoreHandles>,
+    version: String,
+) -> Result<String, String> {
+    let token = tokio_util::sync::CancellationToken::new();
+    let local_only = state
+        .reader
+        .read(&token, |conn| {
+            Ok(ai::get_ai_settings(conn)
+                .map(|s| s.egress_mode == "local-only")
+                .unwrap_or(false))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    if local_only {
+        return Err("Update downloads are disabled in local-only egress mode.".into());
+    }
+    let dest_dir = std::env::var("APPIMAGE")
+        .ok()
+        .and_then(|s| {
+            std::path::PathBuf::from(s)
+                .parent()
+                .map(std::path::PathBuf::from)
+        })
+        .unwrap_or_else(body::default_downloads_dir);
+    tokio::task::spawn_blocking(move || updater::download_and_verify_update(&version, &dest_dir))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -4657,7 +4845,14 @@ fn main() {
             create_mailbox,
             create_calendar,
             get_autostart,
-            set_autostart
+            set_autostart,
+            list_unified_messages,
+            rename_mailbox,
+            delete_mailbox,
+            sync_caldav_source,
+            sync_carddav_source,
+            export_message_eml,
+            apply_appimage_update
         ])
         // LM_MAIL_THEME lets the screenshot harness capture each viewing mode
         // (docs/03-ui-spec.md §2.1) without driving the UI. It goes through the

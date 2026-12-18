@@ -367,6 +367,129 @@ pub fn set_autostart_enabled(enabled: bool, current_exe: &Path) -> Result<bool, 
     Ok(true)
 }
 
+/// Live GitHub Release check (only called outside `local-only` egress mode).
+pub fn check_github_latest(
+    current_version: &str,
+    target_dir: Option<&Path>,
+) -> Option<UpdateCheckResultDto> {
+    let mut policy = lm_policy::EgressPolicy::new(lm_policy::EgressMode::Configured);
+    policy
+        .allow("api.github.com", lm_policy::HostKind::Service)
+        .ok()?;
+    let http = lm_policy::HttpClient::new(policy, std::time::Duration::from_secs(12)).ok()?;
+    let (_ct, bytes) = http
+        .get_bytes_checked(
+            "https://api.github.com/repos/oshata/lamb-mail/releases/latest",
+            &format!("LambMail/{current_version}"),
+            256 * 1024,
+            2,
+        )
+        .ok()?;
+    let val: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let tag = val.get("tag_name")?.as_str()?;
+    let version = tag.trim().trim_start_matches('v').to_string();
+    let notes = val
+        .get("body")
+        .and_then(|b| b.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let writable = target_dir
+        .map(|d| {
+            std::fs::metadata(d)
+                .map(|m| !m.permissions().readonly())
+                .unwrap_or(false)
+        })
+        .unwrap_or(true);
+    Some(UpdateCheckResultDto {
+        current_version: current_version.to_string(),
+        update_available: is_newer_semver(current_version, &version),
+        latest_version: Some(version),
+        blocked_reason: None,
+        release_notes: notes,
+        writable,
+        mode: "github-sha256".to_string(),
+    })
+}
+
+/// Download a release AppImage and verify its SHA-256 against `SHA256SUMS`.
+pub fn download_and_verify_update(version: &str, dest_dir: &Path) -> Result<String, String> {
+    let clean_ver = version.trim().trim_start_matches('v');
+    if clean_ver.is_empty()
+        || !clean_ver
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        return Err("invalid version string".into());
+    }
+    let arch = if cfg!(target_arch = "aarch64") {
+        "aarch64"
+    } else {
+        "x86_64"
+    };
+    let filename = format!("Lamb-Mail-{clean_ver}-{arch}.AppImage");
+    let tag = format!("v{clean_ver}");
+    let base = format!("https://github.com/oshata/lamb-mail/releases/download/{tag}");
+
+    let mut policy = lm_policy::EgressPolicy::new(lm_policy::EgressMode::Configured);
+    for h in [
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    ] {
+        policy
+            .allow(h, lm_policy::HostKind::Service)
+            .map_err(|e| e.to_string())?;
+    }
+    let http = lm_policy::HttpClient::new(policy, std::time::Duration::from_secs(120))
+        .map_err(|e| e.to_string())?;
+
+    let (_ct, sums_bytes) = http
+        .get_bytes_checked(
+            &format!("{base}/SHA256SUMS"),
+            "LambMail-Updater",
+            64 * 1024,
+            4,
+        )
+        .map_err(|e| format!("failed to download SHA256SUMS: {e}"))?;
+    let sums_text = String::from_utf8_lossy(&sums_bytes);
+    let expected = sums_text
+        .lines()
+        .find_map(|line| {
+            let mut parts = line.split_whitespace();
+            let hash = parts.next()?;
+            let name = parts.next()?.trim_start_matches('*');
+            (name == filename).then(|| hash.to_string())
+        })
+        .ok_or_else(|| format!("SHA256SUMS does not contain {filename}"))?;
+
+    let (_ct2, app_bytes) = http
+        .get_bytes_checked(
+            &format!("{base}/{filename}"),
+            "LambMail-Updater",
+            160 * 1024 * 1024,
+            4,
+        )
+        .map_err(|e| format!("failed to download {filename}: {e}"))?;
+    let actual = sha256_hex(&app_bytes);
+    if !actual.eq_ignore_ascii_case(&expected) {
+        return Err(format!(
+            "SHA-256 verification failed for {filename} (expected {expected}, got {actual})"
+        ));
+    }
+
+    std::fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
+    let dest = dest_dir.join(&filename);
+    let tmp = dest_dir.join(format!(".{filename}.partial"));
+    std::fs::write(&tmp, &app_bytes).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+    }
+    std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

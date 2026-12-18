@@ -6,11 +6,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APPIMAGE="${1:-$ROOT/dist/Lamb-Mail-0.2.1-x86_64.AppImage}"
+APPIMAGE="${1:-$ROOT/dist/Lamb-Mail-0.2.2-x86_64.AppImage}"
 [ -f "$APPIMAGE" ] || { echo "no AppImage at $APPIMAGE" >&2; exit 1; }
 APPIMAGE="$(readlink -f "$APPIMAGE")"
 IMAGE="${SHOT_IMAGE:-ubuntu:24.04}"
-OUT="$ROOT/dist/shots-v021"
+OUT="$ROOT/dist/shots-v022"
 
 mkdir -p "$OUT"
 
@@ -77,10 +77,10 @@ docker run --rm --network host \
                             secret_handle, sync_policy, enabled, state, created_at, updated_at)
       VALUES
         (1,\"u1\",\"Personal\",\"alex@example.com\",\"local\",\"{}\",\"account:u1\",\"{}\",1,\"{}\",0,0);
-      INSERT OR REPLACE INTO mailboxes (id, account_id, name, path) VALUES
-        (1,1,\"INBOX\",\"INBOX\"),
-        (2,1,\"Sent\",\"Sent\"),
-        (3,1,\"Archive\",\"Archive\");
+      INSERT OR REPLACE INTO mailboxes (id, account_id, name, path, role) VALUES
+        (1,1,\"INBOX\",\"INBOX\",\"inbox\"),
+        (2,1,\"Sent\",\"Sent\",\"sent\"),
+        (3,1,\"Archive\",\"Archive\",\"archive\");
       DELETE FROM calendars WHERE uuid != \"local-personal\" AND uuid != \"local-birthdays\";
       INSERT OR REPLACE INTO events (id, calendar_id, uid, recurrence_id, summary, location, dtstart_utc, dtend_utc, is_all_day, is_floating, raw_ical, created_at, updated_at)
       VALUES

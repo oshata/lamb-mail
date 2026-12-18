@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import type { AccountStatus } from "../ipc/AccountStatus";
 import type { SyncProgress } from "../ipc/SyncProgress";
 import type { SmartMailbox } from "../ipc/SmartMailbox";
+import type { UnifiedKind } from "../lib/store";
 
 interface Row {
   readonly kind: "row";
@@ -167,6 +168,11 @@ interface Props {
   readonly onAddAccount?: () => void;
   readonly onMoveMessages?: (ids: readonly number[], destMailboxId: number) => void;
   readonly onCreateMailbox?: (accountId: number, name: string) => Promise<void>;
+  readonly unifiedView?: UnifiedKind | null;
+  readonly onSelectUnified?: (kind: UnifiedKind) => void;
+  readonly onMarkAllReadMailbox?: (mailboxId: number) => void;
+  readonly onRenameMailbox?: (mailboxId: number, newName: string) => Promise<void>;
+  readonly onDeleteMailbox?: (mailboxId: number) => Promise<void>;
 }
 
 const ROLE_ICON: Record<string, string> = {
@@ -306,6 +312,21 @@ export function Sidebar(p: Props) {
   const [dropTargetId, setDropTargetId] = useState<number | null>(null);
   const [addingFolderAcct, setAddingFolderAcct] = useState<number | null>(null);
   const [newFolderName, setNewFolderName] = useState("");
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renameVal, setRenameVal] = useState("");
+  const [mbMenu, setMbMenu] = useState<{
+    id: number;
+    name: string;
+    role: string | null;
+    x: number;
+    y: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!mbMenu) return;
+    const close = () => setMbMenu(null);
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [mbMenu]);
   const out: React.ReactNode[] = [];
   let hidden = false;
 
@@ -371,6 +392,101 @@ export function Sidebar(p: Props) {
     // search, no search running, no name being typed. An empty "Smart
     // Mailboxes" heading over blank space reads as a feature that failed to
     // load rather than one the user has not used yet.
+    if (p.onSelectUnified) {
+      const inboxes = p.boxes.filter(
+        (b) => b.role === "inbox" || b.name.toLowerCase() === "inbox",
+      );
+      const totalInboxUnread = inboxes.reduce((sum, b) => sum + b.unread, 0);
+      const favOpen = p.expanded.has("All Inboxes");
+      out.push(
+        <div key="fav-sec" className="sec">
+          <span className="lbl">Favourites</span>
+        </div>,
+        <div
+          key="fav-all-inboxes"
+          className="row"
+          role="button"
+          tabIndex={0}
+          aria-selected={p.unifiedView === "all_inboxes"}
+          onClick={() => p.onSelectUnified!("all_inboxes")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              p.onSelectUnified!("all_inboxes");
+            }
+          }}
+        >
+          {inboxes.length > 1 && (
+            <span
+              className={`chev${favOpen ? " open" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                p.onToggleDisclosure("All Inboxes");
+              }}
+            >
+              <Icon name="chevron" size={10} />
+            </span>
+          )}
+          <Icon name="inbox" />
+          <span className="lbl">All Inboxes</span>
+          <span className="count">{totalInboxUnread > 0 ? totalInboxUnread : ""}</span>
+        </div>,
+      );
+      if (favOpen && inboxes.length > 1) {
+        for (const ib of inboxes) {
+          out.push(
+            <div
+              key={`fav-ib-${ib.id}`}
+              className="row kid"
+              role="button"
+              tabIndex={0}
+              aria-selected={!p.unifiedView && p.selected === ib.name}
+              onClick={() => p.onSelect?.(ib.id, ib.name)}
+            >
+              <Icon name="inbox" />
+              <span className="lbl">{ib.accountName}</span>
+              <span className="count">{ib.unread > 0 ? ib.unread : ""}</span>
+            </div>,
+          );
+        }
+      }
+      out.push(
+        <div
+          key="fav-flagged"
+          className="row"
+          role="button"
+          tabIndex={0}
+          aria-selected={p.unifiedView === "flagged"}
+          onClick={() => p.onSelectUnified!("flagged")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              p.onSelectUnified!("flagged");
+            }
+          }}
+        >
+          <Icon name="flag" />
+          <span className="lbl">Flagged</span>
+        </div>,
+        <div
+          key="fav-unread"
+          className="row"
+          role="button"
+          tabIndex={0}
+          aria-selected={p.unifiedView === "unread"}
+          onClick={() => p.onSelectUnified!("unread")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              p.onSelectUnified!("unread");
+            }
+          }}
+        >
+          <Icon name="envelope" />
+          <span className="lbl">Unread</span>
+        </div>,
+      );
+    }
     const smartRows = p.smart ?? [];
     if (smartRows.length > 0 || p.searchResults || p.naming) {
       out.push(
@@ -660,15 +776,53 @@ export function Sidebar(p: Props) {
         );
       }
       for (const b of list) {
+        if (renamingId === b.id && p.onRenameMailbox) {
+          out.push(
+            <div key={`ren-mb-${b.id}`} className="row row-naming">
+              <Icon name={(ROLE_ICON[b.role ?? ""] ?? "inbox") as "inbox"} />
+              <input
+                className="smart-name"
+                autoFocus
+                aria-label="Rename folder"
+                value={renameVal}
+                onChange={(e) => setRenameVal(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter" && renameVal.trim()) {
+                    e.preventDefault();
+                    const nm = renameVal.trim();
+                    setRenamingId(null);
+                    void p.onRenameMailbox!(b.id, nm);
+                  } else if (e.key === "Escape") {
+                    setRenamingId(null);
+                  }
+                }}
+                onBlur={() => setRenamingId(null)}
+              />
+            </div>,
+          );
+          continue;
+        }
         out.push(
           <div
             key={`mb-${b.id}`}
             className={`row${dropTargetId === b.id ? " drop-target" : ""}`}
             role="button"
             tabIndex={0}
-            aria-selected={p.selected === b.name}
+            aria-selected={!p.unifiedView && p.selected === b.name}
             data-mailbox={b.id}
             onClick={() => p.onSelect?.(b.id, b.name)}
+            onContextMenu={(e) => {
+              if (!p.onMarkAllReadMailbox && !p.onRenameMailbox && !p.onDeleteMailbox) return;
+              e.preventDefault();
+              setMbMenu({
+                id: b.id,
+                name: b.name,
+                role: b.role,
+                x: Math.min(e.clientX, window.innerWidth - 190),
+                y: Math.min(e.clientY, window.innerHeight - 150),
+              });
+            }}
             onDragOver={(e) => {
               if (!p.onMoveMessages) return;
               if (e.dataTransfer.types.includes("application/x-lm-message-ids")) {
@@ -710,7 +864,70 @@ export function Sidebar(p: Props) {
       }
     }
     return (
-      <aside className="sidebar">{out}</aside>
+      <aside className="sidebar">
+        {out}
+        {mbMenu && (
+          <div
+            className="dropdown ctx-menu"
+            role="menu"
+            style={{ left: mbMenu.x, top: mbMenu.y }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {p.onMarkAllReadMailbox && (
+              <button
+                type="button"
+                role="menuitem"
+                className="mi ctx-item"
+                onClick={() => {
+                  p.onMarkAllReadMailbox!(mbMenu.id);
+                  setMbMenu(null);
+                }}
+              >
+                <span className="mcheck" />
+                <span>Mark All as Read</span>
+                <span className="maccel" />
+              </button>
+            )}
+            {!["inbox", "sent", "drafts", "archive", "junk", "trash"].includes(
+              mbMenu.role ?? "",
+            ) && (
+              <>
+                {p.onRenameMailbox && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="mi ctx-item"
+                    onClick={() => {
+                      setRenameVal(mbMenu.name);
+                      setRenamingId(mbMenu.id);
+                      setMbMenu(null);
+                    }}
+                  >
+                    <span className="mcheck" />
+                    <span>Rename Folder…</span>
+                    <span className="maccel" />
+                  </button>
+                )}
+                {p.onDeleteMailbox && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="mi ctx-item danger"
+                    onClick={() => {
+                      void p.onDeleteMailbox!(mbMenu.id);
+                      setMbMenu(null);
+                    }}
+                  >
+                    <span className="mcheck" />
+                    <span>Delete Folder</span>
+                    <span className="maccel" />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </aside>
     );
   }
 

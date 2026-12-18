@@ -1,7 +1,9 @@
+import { useRef, useState } from "react";
 import type { Message } from "../lib/types";
 import type { MessageBody } from "../ipc/MessageBody";
 import type { ImipInvite } from "../ipc/ImipInvite";
 import { partyLabel } from "../lib/format";
+import { getReaderZoomPref, setReaderZoomPref } from "../lib/prefs";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -26,6 +28,10 @@ interface Props {
   readonly onToggleFlag?: () => void;
   readonly onSaveAttachment?: (messageId: number, partId: number) => void;
   readonly onOpenAttachment?: (messageId: number, partId: number) => void;
+  readonly onReply?: () => void;
+  readonly onReplyAll?: () => void;
+  readonly onForward?: () => void;
+  readonly onExportEml?: (messageId: number) => Promise<string>;
 }
 
 function formatSize(bytes: number): string {
@@ -44,8 +50,18 @@ const BULK = [
 export function ReadingPane({
   messages, selection, showAddresses, headerOpen: open, onToggleHeader,
   body, imip, onAllowRemote, onRespondImip, onArchive, onDelete, onMarkRead, onToggleFlag,
-  onSaveAttachment, onOpenAttachment,
+  onSaveAttachment, onOpenAttachment, onReply, onReplyAll, onForward, onExportEml,
 }: Props) {
+  const [zoom, setZoom] = useState<number>(() => getReaderZoomPref());
+  const [exportNote, setExportNote] = useState<string>("");
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const stepZoom = (delta: number) => {
+    setZoom((z) => {
+      const next = Math.max(85, Math.min(150, z + delta));
+      setReaderZoomPref(next);
+      return next;
+    });
+  };
   // §6: collapsed by default, because it keeps the body above the fold.
 
   // §5: more than one selected REPLACES the pane. Showing one message's body
@@ -142,6 +158,72 @@ export function ReadingPane({
           {row("Cc", (m.cc ?? []).map((t) => partyLabel(t, showAddresses)).join(", "))}
           {row("Date", m.date)}
           {row("Security", m.security ?? "")}
+        </div>
+      )}
+
+      {(onReply || onReplyAll || onForward || onExportEml || body) && (
+        <div className="rp-actions" role="toolbar" aria-label="Message actions">
+          {onReply && (
+            <button type="button" className="rp-act-btn" onClick={onReply}>
+              <Icon name="reply" size={12} /> Reply
+            </button>
+          )}
+          {onReplyAll && (
+            <button type="button" className="rp-act-btn" onClick={onReplyAll}>
+              Reply All
+            </button>
+          )}
+          {onForward && (
+            <button type="button" className="rp-act-btn" onClick={onForward}>
+              <Icon name="forward" size={12} /> Forward
+            </button>
+          )}
+          <span className="rp-act-spacer" />
+          <button
+            type="button"
+            className="rp-act-btn"
+            aria-label="Zoom out"
+            onClick={() => stepZoom(-10)}
+          >
+            A−
+          </button>
+          <span className="rp-zoom-lbl">{zoom}%</span>
+          <button
+            type="button"
+            className="rp-act-btn"
+            aria-label="Zoom in"
+            onClick={() => stepZoom(10)}
+          >
+            A+
+          </button>
+          <button
+            type="button"
+            className="rp-act-btn"
+            onClick={() => {
+              try {
+                frameRef.current?.contentWindow?.print();
+              } catch {
+                window.print();
+              }
+            }}
+          >
+            Print
+          </button>
+          {onExportEml && body && (
+            <button
+              type="button"
+              className="rp-act-btn"
+              onClick={() => {
+                setExportNote("");
+                void onExportEml(Number(body.messageId))
+                  .then((p) => setExportNote(`Saved ${p.split("/").pop() ?? p}`))
+                  .catch((e) => setExportNote(String(e)));
+              }}
+            >
+              Export .eml
+            </button>
+          )}
+          {exportNote && <span className="rp-export-note">{exportNote}</span>}
         </div>
       )}
 
@@ -264,10 +346,12 @@ export function ReadingPane({
             </div>
           )}
           <iframe
+            ref={frameRef}
             key={`${body.messageId}:${body.frameUrl}`}
             className="body-frame"
             title="Message body"
             src={body.frameUrl}
+            style={zoom !== 100 ? { zoom: `${String(zoom)}%` } : undefined}
             sandbox="allow-same-origin"
             referrerPolicy="no-referrer"
           />

@@ -208,6 +208,283 @@ pub fn create_local_calendar(
     })
 }
 
+fn b64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 63) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn extract_host_only(url: &str) -> Option<String> {
+    let after_scheme = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let authority = after_scheme.split('/').next()?;
+    let host_port = authority.rsplit('@').next()?;
+    if host_port.starts_with('[') {
+        let end = host_port.find(']')?;
+        Some(host_port[1..end].to_string())
+    } else {
+        Some(host_port.split(':').next()?.to_string())
+    }
+}
+
+fn upsert_parsed_ical_events(
+    conn: &Connection,
+    cal_id: i64,
+    ical_text: &str,
+    now_utc: i64,
+) -> Result<usize, String> {
+    let parsed = parse_calendar(ical_text).map_err(|e| e.to_string())?;
+    let mut count = 0usize;
+    let now_ts = Timestamp::from_second(now_utc).unwrap_or(Timestamp::UNIX_EPOCH);
+    for ev in parsed.events {
+        let (is_all_day, tzid) = match &ev.start {
+            DateTimeValue::AllDay(_) => (true, None),
+            DateTimeValue::Zoned { tzid, .. } => (false, Some(tzid.clone())),
+            DateTimeValue::Floating(_) | DateTimeValue::Utc(_) => (false, None),
+        };
+        let start_utc = to_utc_timestamp(&ev.start, &TimeZone::UTC)
+            .map(|t| t.as_second())
+            .unwrap_or(now_utc);
+        let end_utc = match (&ev.end, ev.duration_secs) {
+            (Some(end_dt), _) => to_utc_timestamp(end_dt, &TimeZone::UTC)
+                .map(|t| t.as_second())
+                .unwrap_or(start_utc + 3600),
+            (None, Some(d)) => start_utc + d.max(0),
+            (None, None) => {
+                if is_all_day {
+                    start_utc + 86_400
+                } else {
+                    start_utc + 3600
+                }
+            }
+        };
+        let end_val = ev.end.clone().unwrap_or_else(|| {
+            DateTimeValue::Utc(Timestamp::from_second(end_utc).unwrap_or(now_ts))
+        });
+        let summary = ev
+            .summary
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Untitled event".to_string());
+        let existing_id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM events WHERE calendar_id = ?1 AND uid = ?2 AND recurrence_id = ''",
+                params![cal_id, ev.uid],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let raw_ics = build_simple_event_ics(
+            &ev.uid,
+            &summary,
+            &ev.start,
+            &end_val,
+            now_ts,
+            ev.location.as_deref(),
+            ev.description.as_deref(),
+            ev.rrule.as_deref(),
+        );
+        let ev_id = if let Some(id) = existing_id {
+            conn.execute(
+                "UPDATE events SET summary=?2, description=?3, location=?4, dtstart_utc=?5, dtend_utc=?6, dtstart_tzid=?7, is_all_day=?8, rrule=?9, raw_ical=?10, updated_at=?11 WHERE id=?1",
+                params![
+                    id,
+                    summary,
+                    ev.description,
+                    ev.location,
+                    start_utc,
+                    end_utc,
+                    tzid,
+                    if is_all_day { 1i64 } else { 0i64 },
+                    ev.rrule,
+                    raw_ics,
+                    now_utc
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            id
+        } else {
+            conn.execute(
+                "INSERT INTO events (calendar_id, uid, recurrence_id, summary, description, location, dtstart_utc, dtend_utc, dtstart_tzid, is_all_day, is_floating, rrule, raw_ical, created_at, updated_at)
+                 VALUES (?1, ?2, '', ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11, ?12, ?12)",
+                params![
+                    cal_id,
+                    ev.uid,
+                    summary,
+                    ev.description,
+                    ev.location,
+                    start_utc,
+                    end_utc,
+                    tzid,
+                    if is_all_day { 1i64 } else { 0i64 },
+                    ev.rrule,
+                    raw_ics,
+                    now_utc
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            conn.last_insert_rowid()
+        };
+        let _ = conn.execute("DELETE FROM occurrences WHERE event_id = ?1", [ev_id]);
+        let _ = conn.execute(
+            "INSERT OR IGNORE INTO occurrences (event_id, start_utc, end_utc, is_override) VALUES (?1, ?2, ?3, 0)",
+            params![ev_id, start_utc, end_utc],
+        );
+        count += 1;
+    }
+    Ok(count)
+}
+
+/// Sync a remote CalDAV server or `.ics`/`webcal://` subscription into SQLite.
+/// Respects egress policy (refuses in `local-only` mode).
+pub fn sync_caldav_or_ics(
+    conn: &Connection,
+    raw_url: &str,
+    username: &str,
+    password: &str,
+    now_utc: i64,
+) -> Result<String, String> {
+    let settings = crate::ai::get_ai_settings(conn).map_err(|e| e.to_string())?;
+    if settings.egress_mode == "local-only" {
+        return Err(
+            "CalDAV and calendar subscription sync are disabled in local-only mode.".into(),
+        );
+    }
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err("Calendar URL is required.".into());
+    }
+    let is_ics = trimmed.starts_with("webcal://")
+        || trimmed.split('?').next().unwrap_or("").ends_with(".ics");
+    let normalized = if let Some(rest) = trimmed.strip_prefix("webcal://") {
+        format!("https://{rest}")
+    } else {
+        trimmed.to_string()
+    };
+    let host = extract_host_only(&normalized).ok_or_else(|| "Invalid calendar URL.".to_string())?;
+    let mut policy = lm_policy::EgressPolicy::new(lm_policy::EgressMode::Configured);
+    policy
+        .allow(&host, lm_policy::HostKind::MailOrCalendar)
+        .map_err(|e| e.to_string())?;
+    let http = lm_policy::HttpClient::new(policy, std::time::Duration::from_secs(20))
+        .map_err(|e| e.to_string())?;
+
+    if is_ics {
+        let (_ct, bytes) = http
+            .get_bytes_checked(&normalized, "LambMail/0.2.2", 8 * 1024 * 1024, 3)
+            .map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let existing_id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM calendars WHERE url = ?1 LIMIT 1",
+                [&normalized],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let cal_id = match existing_id {
+            Some(id) => id,
+            None => {
+                let uuid = format!("sub-{now_utc}-{}", b64_encode(normalized.as_bytes()));
+                let name = normalized
+                    .rsplit('/')
+                    .next()
+                    .and_then(|s| s.split('?').next())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Subscribed Calendar");
+                conn.execute(
+                    "INSERT INTO calendars (account_id, uuid, name, colour, url, kind, read_only, visible)
+                     VALUES (NULL, ?1, ?2, '#AF52DE', ?3, 'subscription', 1, 1)",
+                    params![uuid, name, normalized],
+                )
+                .map_err(|e| e.to_string())?;
+                conn.last_insert_rowid()
+            }
+        };
+        let n = upsert_parsed_ical_events(conn, cal_id, &text, now_utc)?;
+        return Ok(format!("Synced subscription: {n} event(s)."));
+    }
+
+    let auth = if !username.trim().is_empty() {
+        Some(format!(
+            "Basic {}",
+            b64_encode(format!("{}:{}", username.trim(), password).as_bytes())
+        ))
+    } else {
+        None
+    };
+    let client = lm_caldav::CalDavClient::new(&http, auth);
+    let cols = client.discover(&normalized).map_err(|e| e.to_string())?;
+    let mut cal_count = 0usize;
+    let mut ev_count = 0usize;
+    for col in cols {
+        if !col.supports_vevent {
+            continue;
+        }
+        let existing_id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM calendars WHERE url = ?1 LIMIT 1",
+                [&col.url],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let colour = col.colour.as_deref().unwrap_or("#3478F6");
+        let cal_id = match existing_id {
+            Some(id) => id,
+            None => {
+                let uuid = format!("caldav-{}", b64_encode(col.url.as_bytes()));
+                conn.execute(
+                    "INSERT INTO calendars (account_id, uuid, name, colour, url, kind, read_only, visible)
+                     VALUES (NULL, ?1, ?2, ?3, ?4, 'caldav', ?5, 1)",
+                    params![
+                        uuid,
+                        col.display_name,
+                        colour,
+                        col.url,
+                        if col.read_only { 1i64 } else { 0i64 }
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+                conn.last_insert_rowid()
+            }
+        };
+        let delta = client.etag_diff(&col.url, &[]).map_err(|e| e.to_string())?;
+        let hrefs: Vec<String> = delta.changed.into_iter().map(|(h, _)| h).collect();
+        if !hrefs.is_empty() {
+            let resources = client
+                .fetch_multiget(&col.url, &hrefs)
+                .map_err(|e| e.to_string())?;
+            for res in resources {
+                ev_count += upsert_parsed_ical_events(conn, cal_id, &res.ical_data, now_utc)?;
+            }
+        }
+        cal_count += 1;
+    }
+    Ok(format!(
+        "Synced {cal_count} calendar(s), {ev_count} event(s)."
+    ))
+}
+
 pub fn set_calendar_visible(
     conn: &Connection,
     calendar_id: i64,

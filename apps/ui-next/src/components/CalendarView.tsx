@@ -89,8 +89,10 @@ function formatTimeShort(unixSecs: number): string {
 
 export function CalendarView({
   onOpenContacts,
+  onOpenSync,
 }: {
   readonly onOpenContacts?: () => void;
+  readonly onOpenSync?: () => void;
 } = {}) {
   const [span, setSpan] = useState<ViewSpan>("month");
   const [anchor, setAnchor] = useState<Date>(() => startOfDay(new Date()));
@@ -442,6 +444,11 @@ export function CalendarView({
                   </button>
                 ))}
               </div>
+              {onOpenSync && (
+                <button type="button" className="btn" onClick={onOpenSync}>
+                  Sync
+                </button>
+              )}
               <button type="button" className="btn primary" onClick={() => openNewEvent()}>
                 + New Event
               </button>

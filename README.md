@@ -10,9 +10,9 @@ Lamb Mail stores your mail, schedules, and contacts locally on your machine, wor
 
 | Architecture | Download | Notes |
 | --- | --- | --- |
-| **Linux x86_64 (Intel / AMD PCs — most users)** | [Lamb-Mail-0.2.1-x86_64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.1/Lamb-Mail-0.2.1-x86_64.AppImage) | Recommended for standard 64-bit PCs & laptops |
-| **Linux aarch64 (ARM64)** | [Lamb-Mail-0.2.1-aarch64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.1/Lamb-Mail-0.2.1-aarch64.AppImage) | For ARM64 Linux boards & VMs |
-| All Releases & Checksums | [GitHub Releases](https://github.com/oshata/lamb-mail/releases/latest) | Includes `.zsync` delta files & `SHA256SUMS` |
+| **Linux x86_64 (Intel / AMD PCs — most users)** | [Lamb-Mail-0.2.2-x86_64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.2/Lamb-Mail-0.2.2-x86_64.AppImage) | Recommended for standard 64-bit PCs & laptops |
+| **Linux aarch64 (ARM64)** | [Lamb-Mail-0.2.2-aarch64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.2/Lamb-Mail-0.2.2-aarch64.AppImage) | For ARM64 Linux boards & VMs |
+| All Releases & Checksums | [GitHub Releases](https://github.com/oshata/lamb-mail/releases/latest) | Includes `.zsync` delta files, `SHA256SUMS`, plus Arch `packaging/PKGBUILD` & Flatpak manifest |
 
 ## Screenshots
 

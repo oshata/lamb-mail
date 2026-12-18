@@ -1012,6 +1012,148 @@ pub fn open_attachment_file(path: &std::path::Path) -> Result<(), String> {
         .map_err(|e| format!("could not open attachment: {e}"))
 }
 
+/// Export one message as a sanitized `.eml` file inside `target_dir` (non-executable).
+pub fn export_eml_to_dir(
+    conn: &rusqlite::Connection,
+    blobs: &lm_blob::Blobs,
+    message_id: i64,
+    target_dir: &std::path::Path,
+) -> Result<String, String> {
+    struct EmlHeader {
+        subject: Option<String>,
+        sender_display: String,
+        sender_addr: Option<String>,
+        to_addrs: Option<String>,
+        cc_addrs: Option<String>,
+        date_received: i64,
+        msg_id: Option<String>,
+    }
+    let row: Option<EmlHeader> = conn
+        .query_row(
+            "SELECT subject, sender_display, sender_addr, to_addrs, cc_addrs, date_received, message_id_hdr
+             FROM messages WHERE id = ?1",
+            [message_id],
+            |r| {
+                Ok(EmlHeader {
+                    subject: r.get(0)?,
+                    sender_display: r.get(1)?,
+                    sender_addr: r.get(2)?,
+                    to_addrs: r.get(3)?,
+                    cc_addrs: r.get(4)?,
+                    date_received: r.get(5)?,
+                    msg_id: r.get(6)?,
+                })
+            },
+        )
+        .ok();
+    let Some(EmlHeader {
+        subject,
+        sender_display,
+        sender_addr,
+        to_addrs,
+        cc_addrs,
+        date_received,
+        msg_id,
+    }) = row
+    else {
+        return Err("message not found".into());
+    };
+    let clean_hdr = |s: &str| s.replace(['\r', '\n'], " ");
+    let fmt_from = match sender_addr.as_deref() {
+        Some(addr) if !addr.trim().is_empty() && !sender_display.trim().is_empty() => {
+            format!("{} <{}>", clean_hdr(&sender_display), clean_hdr(addr))
+        }
+        Some(addr) if !addr.trim().is_empty() => clean_hdr(addr),
+        _ => clean_hdr(&sender_display),
+    };
+    let fmt_list = |raw: Option<&str>| -> String {
+        let Some(json) = raw else {
+            return String::new();
+        };
+        let Ok(vals) = serde_json::from_str::<Vec<serde_json::Value>>(json) else {
+            return clean_hdr(json);
+        };
+        vals.into_iter()
+            .filter_map(|v| {
+                let addr = v.get("addr").and_then(|x| x.as_str()).unwrap_or("");
+                let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                if addr.is_empty() && name.is_empty() {
+                    None
+                } else if !name.is_empty() && !addr.is_empty() {
+                    Some(format!("{} <{}>", clean_hdr(name), clean_hdr(addr)))
+                } else {
+                    Some(clean_hdr(if !addr.is_empty() { addr } else { name }))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
+    let msg_parts = read_parts(conn, message_id).map_err(|e| e.to_string())?;
+    let (body_mime, body_text) = msg_parts
+        .as_ref()
+        .and_then(|mp| choose_body_part(&mp.parts))
+        .and_then(|(m, h)| {
+            blobs
+                .get(h)
+                .ok()
+                .map(|b| (m.to_string(), String::from_utf8_lossy(&b).into_owned()))
+        })
+        .unwrap_or_else(|| ("text/plain".to_string(), String::new()));
+
+    let subj_clean = clean_hdr(subject.as_deref().unwrap_or("message"));
+    let mut eml = String::new();
+    eml.push_str(&format!("From: {fmt_from}\r\n"));
+    let to_str = fmt_list(to_addrs.as_deref());
+    if !to_str.is_empty() {
+        eml.push_str(&format!("To: {to_str}\r\n"));
+    }
+    let cc_str = fmt_list(cc_addrs.as_deref());
+    if !cc_str.is_empty() {
+        eml.push_str(&format!("Cc: {cc_str}\r\n"));
+    }
+    eml.push_str(&format!("Subject: {subj_clean}\r\n"));
+    if let Some(id) = msg_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        eml.push_str(&format!("Message-ID: {}\r\n", clean_hdr(id)));
+    }
+    if let Ok(ts) = jiff::Timestamp::from_second(date_received) {
+        eml.push_str(&format!("Date: {ts}\r\n"));
+    }
+    eml.push_str("MIME-Version: 1.0\r\n");
+    eml.push_str(&format!("Content-Type: {body_mime}; charset=utf-8\r\n"));
+    eml.push_str("\r\n");
+    eml.push_str(&body_text);
+
+    let base_stem = subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let clean: String = s
+                .chars()
+                .take(64)
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            clean.trim().to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("message-{message_id}"));
+    let base_name = format!("{}.eml", safe_download_filename(&base_stem));
+
+    std::fs::create_dir_all(target_dir)
+        .map_err(|e| format!("could not create {}: {e}", target_dir.display()))?;
+    let (dest, _final_name, mut file) = create_unique_file(target_dir, &base_name)?;
+    std::io::Write::write_all(&mut file, eml.as_bytes())
+        .map_err(|e| format!("could not write {}: {e}", dest.display()))?;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -1553,5 +1695,17 @@ mod tests {
         .to_url();
         let wrong_msg = serve_cid(&state, &wrong_url);
         assert_eq!(wrong_msg.status(), http::StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn export_eml_writes_valid_non_executable_file() {
+        let (_d, s, blobs) = fixture();
+        let out_dir = TempDir::new().expect("tempdir");
+        let path = export_eml_to_dir(s.conn(), &blobs, 1, out_dir.path()).expect("export eml");
+        let content = std::fs::read_to_string(&path).expect("read eml");
+        assert!(content.contains("From:"));
+        assert!(content.contains("MIME-Version: 1.0"));
+        assert!(content.contains("\r\n\r\n"));
+        assert!(path.ends_with(".eml"));
     }
 }

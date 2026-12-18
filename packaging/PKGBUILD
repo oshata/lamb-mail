@@ -1,0 +1,36 @@
+# Maintainer: oshata <78832578+oshata@users.noreply.github.com>
+pkgname=lamb-mail-appimage
+pkgver=0.2.2
+pkgrel=1
+pkgdesc="Fast, local-first email, calendar, and contacts client for Linux (AppImage)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/oshata/lamb-mail"
+license=('Apache-2.0')
+depends=('fuse2' 'glibc' 'zlib' 'hicolor-icon-theme')
+provides=('lamb-mail')
+conflicts=('lamb-mail')
+options=('!strip')
+
+source_x86_64=("https://github.com/oshata/lamb-mail/releases/download/v${pkgver}/Lamb-Mail-${pkgver}-x86_64.AppImage")
+source_aarch64=("https://github.com/oshata/lamb-mail/releases/download/v${pkgver}/Lamb-Mail-${pkgver}-aarch64.AppImage")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+prepare() {
+  chmod +x "Lamb-Mail-${pkgver}-${CARCH}.AppImage"
+  "./Lamb-Mail-${pkgver}-${CARCH}.AppImage" --appimage-extract >/dev/null
+}
+
+package() {
+  install -Dm755 "Lamb-Mail-${pkgver}-${CARCH}.AppImage" "${pkgdir}/opt/${pkgname}/lamb-mail.AppImage"
+  install -d "${pkgdir}/usr/bin"
+  ln -s "/opt/${pkgname}/lamb-mail.AppImage" "${pkgdir}/usr/bin/lamb-mail"
+  if [[ -f squashfs-root/lm-mail.desktop ]]; then
+    install -Dm644 squashfs-root/lm-mail.desktop "${pkgdir}/usr/share/applications/lm-mail.desktop"
+    sed -i 's|^Exec=.*|Exec=/usr/bin/lamb-mail %U|' "${pkgdir}/usr/share/applications/lm-mail.desktop"
+  fi
+  if [[ -f squashfs-root/usr/share/icons/hicolor/256x256/apps/lm-mail.png ]]; then
+    install -Dm644 squashfs-root/usr/share/icons/hicolor/256x256/apps/lm-mail.png \
+      "${pkgdir}/usr/share/icons/hicolor/256x256/apps/lm-mail.png"
+  fi
+}
