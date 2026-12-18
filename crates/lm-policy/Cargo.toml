@@ -1,0 +1,53 @@
+[package]
+name = "lm-policy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Host parsing is NOT hand-rolled. Deciding whether a URL is allowed means
+# agreeing with the HTTP client about which host it will actually connect to,
+# and the classic bypass is a parser that disagrees — `https://allowed@evil/`
+# reads as "allowed" to a naive split and connects to `evil`. `url` is the same
+# parser reqwest uses, and it brings correct IDNA so a homograph host is
+# compared in its punycode form rather than by codepoint.
+url = { workspace = true }
+# ⚠⚠ **THE ONLY HTTP CLIENT IN THE WORKSPACE, AND `deny.toml` IS WHAT MAKES
+# THAT TRUE RATHER THAN INTENDED.** Its ban list carries
+# `{ name = "reqwest", wrappers = ["lm-policy"] }`, so reqwest may exist in the
+# tree ONLY because this crate depends on it — any other crate reaching for its
+# own client adds a dependency that fails `cargo deny`. 02 §85 states the rule;
+# this line and that one are the enforcement.
+#
+# ⚠ The rule was live for eight days before there was anything to enforce, and
+# `cargo-deny` said so the whole time with `warning[unused-wrapper]: wrapper for
+# banned crate was not encountered`. That warning was CORRECT — it reported that
+# nothing in the tree made HTTP requests — and it disappears with this line.
+#
+# ⚠⚠ MEASURED, NOT ASSUMED: **+15 crates** (490 → 505). `hyper` + `hyper-rustls`
+# would have cost **+2**, because hyper 1.11 is already in the lock via Tauri —
+# and that is exactly why it was declined: a crate already present for a
+# non-`lm-policy` reason CANNOT be gated by `wrappers`, so the invariant above
+# would have degraded from machine-enforced to a convention. The 13 extra crates
+# buy the enforcement.
+#
+# ⚠ `default-features = false` and `rustls-tls-native-roots`, never
+# `native-tls`: 10 §3 is "no OpenSSL anywhere, rustls throughout", and
+# `deny.toml` bans `openssl`, `openssl-sys` and `native-tls` outright. The
+# default feature set would pull one in.
+#
+# ⚠⚠ `blocking` IS REQUIRED AND IT IS NOT A CONVENIENCE. A token refresh has to
+# be reachable from `lm_sync::driver::run_pass`, which the sync engine calls on
+# a PLAIN OS THREAD WITH NO RUNTIME — see `lm_sync::engine` for the three panics
+# that rules out. `reqwest::blocking` owns its own runtime internally, which is
+# the same shape `lm_secrets::BlockingSecretStore` already uses for the same
+# reason.
+reqwest = { version = "0.12", default-features = false, features = [
+  "rustls-tls-native-roots",
+  "blocking",
+  "json",
+] }
+serde = { workspace = true }
+serde_json = { workspace = true }

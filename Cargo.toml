@@ -1,0 +1,131 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lm-app",
+    "crates/lm-automation",
+    "crates/lm-blob",
+    "crates/lm-caldav",
+    "crates/lm-carddav",
+    "crates/lm-collate",
+    "crates/lm-extract",
+    "crates/lm-ical",
+    "crates/lm-imap",
+    "crates/lm-ingest",
+    "crates/lm-llm",
+    "crates/lm-mcp",
+    "crates/lm-mime",
+    "crates/lm-oauth",
+    "crates/lm-policy",
+    "crates/lm-relocate",
+    "crates/lm-sasl",
+    "crates/lm-sanitize",
+    "crates/lm-search",
+    "crates/lm-smtp",
+    "crates/lm-secrets",
+    "crates/lm-store",
+    "crates/lm-sync",
+    "crates/lm-thread",
+    "crates/lm-tls",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.90"
+# Licensed under Apache-2.0 (see LICENSE and docs/adr/0009-license-apache-2.md).
+# `publish = false` keeps internal workspace crates private to the desktop bundle,
+# and transitive dependencies remain free of GPL/AGPL copyleft licenses (enforced
+# by deny.toml).
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+tauri = { version = "2", default-features = false, features = ["wry"] }
+tauri-build = { version = "2", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 02 §4: the IPC boundary is typed from ONE source of truth — Rust types
+# annotated for ts-rs, which emits .d.ts at build time, so a UI change that
+# expects a field the core does not send fails at tsc rather than at runtime.
+ts-rs = "10"
+# 10 §5: host parsing for the egress allowlist. Shared with whatever HTTP
+# client eventually lands so the policy layer and the connector agree about
+# which host a URL names — a disagreement there is the bypass.
+url = "2"
+# 10 §4 layer 6's homograph check. ⚠ Taken DIRECTLY rather than through `url`,
+# which does not re-export it — and it costs no crate: idna 1.1.0 is already in
+# Cargo.lock as `url`'s own dependency, so this is the same reasoning as
+# tokio-util above. Taking it directly is what keeps the punycode form the
+# reading pane displays and the punycode form lm-policy compares produced by
+# ONE implementation.
+idna = "1"
+# 04 §2.1: "TLS via rustls with the platform trust store (rustls-native-certs),
+# TLS 1.2 minimum." Named by the spec, and `deny.toml` mandates it from the
+# other side by banning the OpenSSL family outright.
+#
+# ⚠ `default-features = false` + an explicit list, so the choice of provider is
+# ours and not a default that can move: `ring` rather than aws-lc-rs (no cmake
+# or a C toolchain in the pinned build container), and `tls12` because 04 §2.1
+# sets the floor at 1.2 — dropping that feature would silently make it 1.3-only
+# and lock out real mail servers.
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12", "logging"] }
+# The platform trust store. ⚠ On Linux this pulls `openssl-probe`, which will
+# look alarming in Cargo.lock next to a policy that says no OpenSSL anywhere.
+# It does NOT link OpenSSL: it is ~200 lines that locate the system CA bundle
+# path (SSL_CERT_FILE / SSL_CERT_DIR). `cargo-deny` agrees — the ban is on
+# `openssl` and `openssl-sys`, and it passes.
+rustls-native-certs = "0.8"
+# 06: the store. `bundled` so FTS5 and the pragma set are properties of our
+# build rather than of the host distribution.
+#
+# `hooks` is a pure feature flag — it adds no crates to the tree — and it is
+# what makes 02 §4's "cancellation is structural" reach a query that is already
+# running. Without it the only lever is `sqlite3_interrupt` from another
+# thread, which on a blocking reader thread means a watcher thread (or a
+# runtime) per in-flight query; the progress handler runs in the querying
+# thread itself and needs neither.
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+# 04 §172's attachment-text extraction. See crates/lm-extract/Cargo.toml for
+# what was checked in cargo-deny's absence and why `zip` takes no default
+# features.
+pdf-extract = "0.12"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+quick-xml = "0.38"
+# Channels only — see crates/lm-store/Cargo.toml for why the library does not
+# take a runtime.
+tokio = { version = "1", default-features = false, features = ["sync"] }
+# 02 §4: "every long-running operation takes a CancellationToken". This is that
+# token, and it is deliberately the ecosystem's rather than ours — the same
+# type has to compose with `tokio::select!` in the IMAP and LLM stream paths
+# later, and a bespoke one would be a parallel universe that has to interop
+# with this one anyway. Its child-token tree is what "closing a mailbox cancels
+# its outstanding fetches" is built on.
+#
+# `default-features = false` keeps it to the `sync` module, which is ungated.
+# It costs nothing: tokio-util 0.7.19 is already in Cargo.lock transitively, so
+# depending on it directly adds no crate and no new licence to the tree.
+tokio-util = { version = "0.7", default-features = false }
+# 10 §2.2: wipe-on-drop for secret-bearing memory, with volatile writes the
+# optimiser cannot elide. No dependencies of its own.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+# 10 §2.1: the Secret Service probe. Pure Rust, so no `libdbus-1` in the
+# AppImage's system contract. `default-features = false` drops zbus's `async-io`
+# default, which would be a second executor next to tokio — see 02 §4.
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+# 06 §1: "Blobs are content-addressed by BLAKE3 of the decoded bytes." Named by
+# the spec, so this is not a choice. `default-features = false` drops `rayon` —
+# 02 §4 puts one thread pool in this application and a second one for hashing
+# attachments is the same mistake as a second executor.
+blake3 = { version = "1", default-features = false, features = ["std"] }
+# 10 §4 layer 2. An html5ever-backed TREE sanitiser — it sees the DOM WebKit
+# will build, which is the reason a sanitiser has to be a parser and not a
+# filter. cargo-deny was run before it landed, not after.
+ammonia = "4"
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

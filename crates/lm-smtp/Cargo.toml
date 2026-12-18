@@ -1,0 +1,27 @@
+[package]
+name = "lm-smtp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# ⚠⚠ THE WIRE, AND ONLY THE WIRE — 04 §7's submission path, deliberately without
+# 04 §8's operation queue. `lm-imap`'s Cargo.toml records why that split worked
+# there and the same argument applies here: "the wire and the sync algorithm
+# were built and proven against a recorded Dovecot with nothing but std,
+# precisely so that choosing a TLS stack and an async runtime stayed separate
+# decisions from getting the parser right".
+#
+# ⚠ NO ASYNC RUNTIME, for the same measured reason: `rustls` hands back
+# something implementing `std::io::Read` + `Write`, so the transport slots in
+# underneath and `Session` never learns TLS exists.
+[dependencies]
+# ⚠ Extracted from lm-imap on 2026-09-03 precisely so this crate could have them
+# without depending on the IMAP crate.
+lm-tls = { path = "../lm-tls" }
+lm-sasl = { path = "../lm-sasl" }
+# 10 §5: nothing opens a socket without the egress policy being asked.
+lm-policy = { path = "../lm-policy" }
+# Named in `starttls_connect`'s own signature, exactly as lm-imap names it.
+rustls = { workspace = true }

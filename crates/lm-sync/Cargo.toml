@@ -1,0 +1,54 @@
+[package]
+name = "lm-sync"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# 02 §3: "Scheduler, offline write queue, conflict resolution".
+#
+# ⚠ This comment said "None of that is here yet" until 2026-08-20, by which
+# point `schedule.rs` had been here for a session. Corrected rather than
+# deleted: the reasoning — that a scheduler with nothing to schedule is the
+# empty-tables rule in a different costume — is exactly why it waited, and it
+# waited until there was a transport to schedule across.
+#
+# What is here now: the WRITER PATH (02 §7 steps 4-6: parse, insert, thread),
+# 02 §8's scheduling DECISIONS (`schedule`), and the connection DRIVER that
+# joins them to a live socket (`driver`). Still absent: the offline write queue
+# and conflict resolution.
+#
+# ⚠ This crate is where the dependency direction converges. `lm-imap` knows
+# nothing of MIME or of a store; `lm-mime` knows nothing of IMAP; `lm-ingest`
+# knows nothing of either. Each of those is a property worth keeping, and the
+# price of keeping it is that SOMETHING has to know about all three. This is
+# that something, and it is deliberately thin.
+[dependencies]
+lm-blob = { path = "../lm-blob" }
+lm-imap = { path = "../lm-imap" }
+lm-ingest = { path = "../lm-ingest" }
+lm-mime = { path = "../lm-mime" }
+# ⚠ The driver asks the egress policy before it opens anything. It does not
+# construct one: 10 §5 makes the policy the caller's to supply, which is what
+# stops this crate inventing a permissive default. Same reasoning as
+# `lm_imap::connect`, which has no `connect_unchecked`.
+lm-policy = { path = "../lm-policy" }
+# Credentials are fetched by handle at connect time and never held longer.
+lm-secrets = { path = "../lm-secrets" }
+rusqlite = { workspace = true }
+# 06 §3.1's `protocol_config`, `sync_policy` and `state` are JSON text columns.
+# ⚠ Nothing secret is parsed with these — see `account.rs`, and see
+# `lm-secrets` for why a credential has a hand-written codec instead.
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+# Also a regular dependency. An integration test links the crate under test and
+# its DEV dependencies only, so `lm_blob::Blobs` is not in scope here without
+# this line even though the library depends on it.
+lm-blob = { path = "../lm-blob" }
+# The tests run against a REAL store, for the reason lm-ingest gives: a
+# hand-rolled fixture schema is a second copy of 06 §3 that drifts.
+lm-store = { path = "../lm-store" }
+tempfile = "3"

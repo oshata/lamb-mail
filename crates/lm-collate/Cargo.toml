@@ -1,0 +1,21 @@
+[package]
+name = "lm-collate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No dependencies, and that is the point of the crate.
+#
+# It exists so the ICU binding's `unsafe` has a boundary of its own rather than
+# an exception carved into `lm-store`, which is `#![forbid(unsafe_code)]` and
+# stays that way. `lm-secrets` reached the same conclusion from the other side:
+# mlock "needs libc and unsafe, and this crate forbids unsafe; it belongs with
+# the vault".
+#
+# ICU itself is linked, not vendored — `libicui18n`, `libicuuc` and the 29 MB
+# `libicudata` are already in the AppDir because WebKit needs them, so this
+# costs no bundle weight. `build.rs` explains why the symbols must be resolved
+# by major version.
+[dependencies]

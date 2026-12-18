@@ -1,0 +1,15 @@
+[package]
+name = "lm-caldav"
+description = "CalDAV (RFC 4791 / RFC 6578) discovery and sync via lm-policy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lm-ical = { path = "../lm-ical" }
+lm-policy = { path = "../lm-policy" }
+quick-xml = { workspace = true }
+serde = { workspace = true }
+url = { workspace = true }

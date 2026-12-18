@@ -1,0 +1,32 @@
+# lm-mail IMAP dialogue capture -- 12 3.1
+# scenario: 08-move-uidplus
+# server:   2.4.4 (8b687aa65c)
+# recorded: 2026-08-19
+# content:  synthetic throughout; no real mail, no real account.
+# BYTE-EXACT AS RECORDED. Not reproducible: UIDVALIDITY, session ids
+# and the timings in OK responses are server-chosen and move each run.
+# Format: every physical line of the stream carries a 3-byte direction
+# prefix. Strip 3 bytes from each line and concatenate to get the
+# original stream back; the recorder asserts that round trip.
+S: * OK [CAPABILITY IMAP4rev1 IMAP4rev2 LOGIN-REFERRALS ID ENABLE IDLE SASL-IR LITERAL+ STARTTLS AUTH=PLAIN] Dovecot ready.
+C: a1 LOGIN test testpass
+S: a1 OK [CAPABILITY IMAP4rev1 IMAP4rev2 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE REPLACE SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW SPECIAL-USE STATUS=SIZE SAVEDATE COMPRESS=DEFLATE INPROGRESS NOTIFY LITERAL+ UTF8=ACCEPT FILTER=SIEVE] Logged in
+C: a2 SELECT "INBOX"
+S: * FLAGS (\Answered \Flagged \Deleted \Seen \Draft)
+S: * OK [PERMANENTFLAGS (\Answered \Flagged \Deleted \Seen \Draft \*)] Flags permitted.
+S: * 4 EXISTS
+S: * 0 RECENT
+S: * OK [UNSEEN 2] First unseen.
+S: * OK [UIDVALIDITY 1787163497] UIDs valid
+S: * OK [UIDNEXT 6] Predicted next UID
+S: * OK [HIGHESTMODSEQ 12] Highest
+S: a2 OK [READ-WRITE] Select completed (0.001 + 0.000 secs).
+C: a3 UID MOVE 4 "Archive"
+S: * OK [COPYUID 1787163494 4 2] Moved UIDs.
+S: * 4 EXPUNGE
+S: a3 OK Move completed (0.005 + 0.000 + 0.004 secs).
+C: a4 UID COPY 3 "Projects"
+S: a4 OK [COPYUID 1787163495 3 1] Copy completed (0.003 + 0.000 + 0.002 secs).
+C: a5 LOGOUT
+S: * BYE Logging out
+S: a5 OK Logout completed (0.001 + 0.000 secs).

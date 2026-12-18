@@ -1,0 +1,51 @@
+[package]
+name = "lm-imap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# ⚠ THIS SAID "NO DEPENDENCIES" UNTIL 2026-08-19, and it was true for two
+# slices: the wire and the sync algorithm were built and proven against a
+# recorded Dovecot with nothing but std, precisely so that choosing a TLS stack
+# and an async runtime stayed separate decisions from getting the parser right.
+# That paid off — the parser was already known to work when the transport
+# arrived, and the transport changed none of it.
+#
+# ⚠⚠ AND ONLY THE TLS STACK ARRIVED. There is still NO async runtime here. That
+# turned out to be a genuinely separate decision rather than a bundled one:
+# `rustls` hands back something implementing `std::io::Read` + `Write`, so TLS
+# needs no runtime at all. The runtime is owed to 04 §2.5's IDLE, which must
+# wait on a socket, a wakeup and a cancellation token at once — and that rewrite
+# reaches `Reader`, `Client` and `Session` and re-anchors 97 tests and 31
+# perturbation rows, so it is its own slice with its own evidence.
+#
+# The HTTP client for autoconfiguration is still not here either, and
+# `deny.toml` still says `lm-policy` must own it.
+[dependencies]
+# 04 §2.1's transport. ⚠ It does NOT change the crate's seam: `rustls`'s
+# `StreamOwned` implements `std::io::Read` + `Write`, so TLS slots in UNDERNEATH
+# the protocol code and `Reader`, `Client` and `Session` never learn about it.
+# That was measured in rustls 0.23.43's `src/stream.rs`, not assumed, and it is
+# why choosing a TLS stack turned out to be independent of choosing a runtime.
+rustls = { workspace = true }
+# 10 §5: nothing opens a socket without the egress policy being asked. This is
+# that crate's FIRST real caller — it has been tested with no caller since
+# session 7 because nothing connected.
+lm-policy = { path = "../lm-policy" }
+# ⚠⚠ THE TLS MODULE MOVED OUT ON 2026-09-03. `crates/lm-imap/src/tls.rs` became
+# `lm-tls` so that `lm-smtp` could use it without depending on the IMAP crate.
+# Everything it exported is still re-exported from `lib.rs`, so no caller of
+# `lm_imap::client_config` or `lm_imap::connect` changed.
+# ⚠ `rustls` STAYS a direct dependency: `starttls_connect` names
+# `Arc<rustls::ClientConfig>` in its own signature. `rustls-native-certs` does
+# NOT — its only user was `client_config`, which left with the module, and a
+# dependency nothing reads is the same empty-field problem 06 §3 refuses.
+lm-tls = { path = "../lm-tls" }
+# ⚠ The SASL encoders left with the same 2026-09-03 change and for the same
+# reason. Unlike `lm-tls` these are NOT re-exported: nothing outside this crate
+# ever said `lm_imap::sasl`, because the module was private.
+lm-sasl = { path = "../lm-sasl" }
+
+[dev-dependencies]

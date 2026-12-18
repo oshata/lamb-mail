@@ -1,0 +1,37 @@
+[package]
+name = "lm-mime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No dependencies, for this slice.
+#
+# 10 §1 T1 makes this the highest-risk surface in the application: it parses
+# bytes chosen by an attacker. Every crate added here is another author's code
+# on that path, so each one has to be argued for rather than reached for.
+#
+# `chardetng` will be argued for when BODIES land — 04 §4 rule 4 makes
+# statistical detection part of the specified algorithm, and reimplementing it
+# would be worse than depending on it. Headers do not need it: RFC 2047 names
+# its own charset, and the two that matter without a table (UTF-8 and
+# Windows-1252) are a few lines each.
+[dependencies]
+# 04 §4 rule 4 SPECIFIES this chain: declared charset -> Content-Language hint ->
+# `chardetng` statistical detection -> Windows-1252. The third step is named in
+# the spec, and reimplementing a statistical detector would be strictly worse
+# than depending on the one Firefox ships.
+#
+# ⚠ `encoding_rs` is not a separate choice. `chardetng` reports its answer AS an
+# `&'static encoding_rs::Encoding`, and something has to hold the ~200 KB of
+# decoding tables for KOI8-R, Shift_JIS, GB18030, Big5 and EUC-KR. Taking
+# chardetng takes encoding_rs.
+#
+# ⚠⚠ Both go on 10 §1 T1's path — bytes chosen by an attacker. That is the cost
+# being accepted here, and it is accepted because the alternative is worse:
+# without them an undeclared `text/plain` in any non-Latin script is read as
+# Windows-1252 and is unreadable, which is a correctness failure for most of the
+# world's mail rather than an edge case.
+chardetng = "0.1"
+encoding_rs = "0.8"

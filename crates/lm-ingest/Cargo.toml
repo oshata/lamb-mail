@@ -1,0 +1,49 @@
+[package]
+name = "lm-ingest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# 06 §3, sub-decision 4: "Ingest owns lm-collate; lm-store takes bytes." The
+# ICU binding lives one crate away so `lm-store` can keep
+# `#![forbid(unsafe_code)]` and run its tests without ICU on the link path.
+# The cost of that split is that the store cannot enforce
+# `sender_sort_key == ICU(sender_display)` — this crate holds that invariant,
+# which is why it also ships the code that checks it.
+lm-collate = { path = "../lm-collate" }
+# 06 §1's blob store. Ingest is where bodies stop being bytes in a buffer and
+# start being rows, so it is where the blob hash and the row that references it
+# have to be decided together — a crate that wrote one without the other would
+# own half of an invariant with no transaction over the other half.
+lm-blob = { path = "../lm-blob" }
+# The parser whose output this crate stores. Direction matters: ingest consumes
+# parsed mail, so the dependency points this way and `lm-mime` never learns
+# about the store.
+#
+# ⚠ It brings `chardetng` and `encoding_rs` with it, and `lm-app` links this
+# crate for the IngestHealth gate — so the shipped AppImage now carries a
+# hostile-input parser and two third-party crates before anything feeds it mail.
+# MEASURED, not estimated: the AppImage goes 79,821,304 -> 79,837,688 bytes,
+# **+16 KiB**, against NFR-9's 120 MB budget. "~1 MB of encoding tables" is what
+# this comment said before the build was run, which is the habit that put an
+# unmeasured "~0.8-1 s" into three documents.
+# Deliberate; the alternative was a separate crate for essentially one function.
+lm-mime = { path = "../lm-mime" }
+# 04 §5's JWZ algorithm. A pure graph function with no I/O — this crate is what
+# gives it a store to read from and write to.
+lm-thread = { path = "../lm-thread" }
+rusqlite = { workspace = true }
+# Address lists are stored as JSON (06 §3.2). Hand-rolling the escaping for
+# attacker-chosen display names is exactly the wrong place to save a dependency,
+# and this one is already in the tree via `lm-app` — it adds no crate.
+serde_json = { workspace = true }
+
+[dev-dependencies]
+# The tests run against a REAL store — the real migrations, the real verified
+# pragma set, a real file. A hand-rolled fixture schema would be a second copy
+# of 06 §3 that drifts from the migration it is supposed to be testing.
+lm-store = { path = "../lm-store" }
+tempfile = "3"

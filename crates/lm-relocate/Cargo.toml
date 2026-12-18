@@ -1,0 +1,16 @@
+[package]
+name = "lm-relocate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No dependencies. This crate copies files, edits bytes in a buffer, and
+# compares a stamp — all of which the standard library does, and none of which
+# is worth a supply-chain entry on a path that decides which binary the user
+# executes (10 §1, T8).
+[dependencies]
+
+[dev-dependencies]
+tempfile = "3"

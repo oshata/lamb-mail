@@ -1,0 +1,190 @@
+name: AppImage
+
+# Builds the AppImage on the glibc 2.35 baseline and launch-tests it across the
+# full support matrix (docs/11-packaging-appimage.md §9). This is the CI form of
+# the M0 spike — the local runner in packaging/test-matrix.sh can only reach
+# Ubuntu images in some environments.
+
+# `push` is limited to main deliberately. A feature branch with an open PR
+# matches both `push` and `pull_request`, which ran this whole workflow twice
+# per commit — 22 jobs for 11 jobs of work. On a private repo that is enough to
+# exhaust the concurrent-job allowance, and the second set of matrix jobs then
+# fails in ~3s with no runner assigned and an empty log, which looks exactly
+# like a broken test and is not one.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: appimage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build AppImage (Ubuntu 22.04 base)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Vendor build tools
+        run: bash packaging/fetch-tools.sh
+
+      - name: Build base image
+        run: |
+          # ca-bundle.crt is a proxy-trust hook; empty here so the layer no-ops.
+          : > packaging/ca-bundle.crt
+          docker build \
+            -f packaging/Dockerfile.build-base \
+            -t lm-mail/build-base:22.04 \
+            packaging/
+
+      - name: Build AppImage
+        run: |
+          # GITHUB_ACTIONS is forwarded so the build's self-guard can tell a CI
+          # runner from a developer machine. A runner is a fresh VM with no other
+          # session on it, so there is no shared target/ to protect and no host
+          # lock to hold — the guard exempts it deliberately rather than by
+          # accident. See packaging/build-appimage.sh.
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            lm-mail/build-base:22.04 bash packaging/build-appimage.sh
+
+      - name: Check size budget
+        run: |
+          # NFR-9: <=120 MB compressed, excluding model weights.
+          bytes=$(stat -c%s dist/Lm-mail-*.AppImage)
+          mb=$((bytes / 1024 / 1024))
+          echo "AppImage size: ${mb} MB"
+          if [ "$mb" -gt 120 ]; then
+            echo "::error::AppImage is ${mb} MB, over the 120 MB budget (NFR-9)"
+            exit 1
+          fi
+          echo "size_mb=$mb" >> "$GITHUB_ENV"
+
+      - name: Validate legal, desktop entry, and AppStream metadata
+        run: |
+          bash packaging/check-legal.sh
+          docker run --rm -v "$PWD:/work" -w /work lm-mail/build-base:22.04 bash -c '
+            desktop-file-validate packaging/lm-mail.desktop'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage-x86_64
+          path: |
+            dist/*.AppImage
+            dist/*.zsync
+            dist/SHA256SUMS*
+          retention-days: 14
+
+  build-aarch64:
+    name: Build AppImage (aarch64)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vendor aarch64 tools
+        run: ARCH=aarch64 bash packaging/fetch-tools.sh
+      - name: Build aarch64 base image & package
+        run: |
+          : > packaging/ca-bundle.crt
+          docker build -f packaging/Dockerfile.build-base -t lm-mail/build-base:22.04 packaging/
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e GITHUB_ACTIONS="$GITHUB_ACTIONS" -e ARCH=aarch64 \
+            lm-mail/build-base:22.04 bash packaging/build-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage-aarch64
+          path: |
+            dist/*.AppImage
+            dist/*.zsync
+            dist/SHA256SUMS*
+          retention-days: 14
+
+  matrix:
+    name: Launch test — ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04",          pm: apt }
+          - { image: "ubuntu:24.04",          pm: apt }
+          - { image: "debian:12",             pm: apt }
+          - { image: "debian:13",             pm: apt }
+          - { image: "fedora:41",             pm: dnf }
+          - { image: "fedora:42",             pm: dnf }
+          - { image: "archlinux:latest",      pm: pacman }
+          - { image: "opensuse/tumbleweed",   pm: zypper }
+          - { image: "linuxmintd/mint22-amd64", pm: apt }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage-x86_64
+          path: dist
+
+      - name: Launch test
+        run: |
+          chmod +x dist/*.AppImage
+          MATRIX="${{ matrix.image }}|${{ matrix.pm }}" \
+            bash packaging/test-matrix.sh
+
+      - name: Upload result log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: matrix-log-${{ strategy.job-index }}
+          path: dist/matrix-results/
+          retention-days: 14
+
+  lint:
+    name: Lint and dependency policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.90.0"
+          components: rustfmt, clippy
+      - name: Install system deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      # The unit tests were enforced nowhere until this line existed: fmt,
+      # clippy and cargo-deny all ran, and `cargo test` did not. Among the
+      # things that were therefore ungated is the assertion that nothing in the
+      # tree calls set_current_dir — the invariant WebKitGTK's relocated helper
+      # path depends on (spike Finding 3), which fails silently at runtime and
+      # only when the webview next spawns a helper.
+      - run: cargo test --locked
+      # Installed from the release tarball rather than via cargo-deny-action, so
+      # the version is pinned here and visible. The action's bundled 0.18.x
+      # cannot parse the current RustSec database at all — it aborts with
+      # "unsupported CVSS version: 4.0" on the first CVSS 4.0 advisory, which
+      # surfaces as an opaque `advisories FAILED` unrelated to our dependencies.
+      - name: Install cargo-deny
+        env:
+          CARGO_DENY_VERSION: "0.20.2"
+        run: |
+          curl -fsSL "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz --strip-components=1 -C /usr/local/bin \
+                "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
+          cargo-deny --version
+
+      - run: cargo deny check

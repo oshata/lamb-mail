@@ -1,0 +1,31 @@
+[package]
+name = "lm-tls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# ⚠⚠ EXTRACTED FROM `lm-imap` ON 2026-09-03, NOT WRITTEN FRESH. It had lived in
+# `crates/lm-imap/src/tls.rs` since the transport landed, and it was never
+# IMAP-coupled: of its `crate::` references, NOT ONE was code — all four were
+# intra-doc links in comments. Its dependency list is unchanged by the move,
+# which is the same evidence stated a second way.
+#
+# ❗ WHY IT MOVED: `lm-smtp` needs every symbol in it — `client_config`,
+# `connect`, `connect_plaintext`, `upgrade`, `negotiated`, `TlsDuplex`. The
+# alternative was making the SMTP crate depend on the IMAP crate, which is an
+# edge that would need a comment forever.
+#
+# ⚠ `lm-imap` re-exports everything here, so no existing caller in `lm-sync`,
+# `lm-app` or the examples changed. That is deliberate: ~15 call sites of churn
+# buys nothing, in a tree with NO COMPILER ON THE HOST to catch a slip.
+[dependencies]
+# 04 §2.1's transport. ⚠ It does not change any protocol crate's seam:
+# `rustls`'s `StreamOwned` implements `std::io::Read` + `Write`, so TLS slots in
+# UNDERNEATH the protocol code and neither IMAP's `Session` nor SMTP's ever
+# learns about it. Measured in rustls 0.23.43's `src/stream.rs`, not assumed.
+rustls = { workspace = true }
+rustls-native-certs = { workspace = true }
+# 10 §5: nothing opens a socket without the egress policy being asked.
+lm-policy = { path = "../lm-policy" }

@@ -1,0 +1,1417 @@
+/* Chrome and panes. Ported from the M0 spike, with the layout decisions that
+   were arrived at empirically there kept intact — see docs/spike/README.md. */
+
+.shell { display: grid; grid-template-rows: auto auto 1fr auto; height: 100%; }
+
+/* --- menu bar (03 §3.2) — in-window, because Linux has no global menu bar
+       to put it in and an app that assumes otherwise ships with File, Edit and
+       View simply missing. --- */
+.menubar {
+  display: flex; align-items: stretch; min-height: 26px;
+  background: var(--bg-chrome);
+  backdrop-filter: var(--sidebar-blur); -webkit-backdrop-filter: var(--sidebar-blur);
+  border-bottom: 1px solid var(--separator);
+  padding-inline: 6px; position: relative; z-index: 40;
+}
+.menu { position: relative; display: flex; }
+.menu > .title {
+  display: flex; align-items: center; height: 100%; padding-inline: 9px;
+  border-radius: 5px; cursor: default; font-size: 0.78125rem; white-space: nowrap;
+}
+.menu:hover > .title { background: var(--fill-hover); }
+
+/* §3.1 window controls: Breeze-shaped, not macOS traffic lights — controls that
+   look unlike every other window in the session are the same familiarity trap
+   as placing them left by fiat. */
+#wincontrols { display: flex; align-items: center; gap: 2px; flex: none; align-self: stretch; }
+#wincontrols[data-side="right"] { margin-inline-start: auto; }
+.wc {
+  width: 26px; min-height: 22px; border-radius: 4px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-secondary); cursor: default;
+}
+.wc svg { stroke-width: 1.6; }
+.wc:hover { background: var(--fill-hover); color: var(--text-primary); }
+.wc-close:hover { background: #e93d3d; color: #fff; }
+
+/* --- toolbar (§3.3) --- */
+.toolbar {
+  display: flex; align-items: center; gap: 4px; min-height: 48px;
+  padding-inline: 12px; background: var(--bg-chrome);
+  backdrop-filter: var(--sidebar-blur); -webkit-backdrop-filter: var(--sidebar-blur);
+  border-bottom: 1px solid var(--separator); position: relative; z-index: 30;
+}
+[data-tauri-drag-region] { cursor: default; }
+.tb {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; min-height: 28px; border-radius: var(--radius-selection);
+  color: var(--text-primary); cursor: default;
+}
+.tb:hover { background: var(--fill-hover); }
+.tb.accent { color: var(--fill-selected); }
+.search {
+  display: flex; align-items: center; gap: 6px; width: 320px; min-height: 26px;
+  padding-inline: 8px; margin-inline-start: auto;
+  /* ⚠ The suggestion list is absolutely positioned against this. Without it
+     the list anchors to the nearest positioned ancestor — the toolbar — and
+     drifts sideways as pills are added, which looks like a layout bug in the
+     toolbar rather than a missing property here. */
+  position: relative;
+  border-radius: var(--radius-selection); border: 1px solid var(--separator);
+  background: var(--bg-content); color: var(--text-tertiary); font-size: 0.78125rem;
+}
+#search-input {
+  flex: 1; min-width: 40px; border: none; outline: none; background: transparent;
+  color: var(--text-primary); font: inherit; padding: 0;
+}
+.search:focus-within {
+  border-color: var(--fill-selected);
+  outline: 2px solid var(--fill-selected); outline-offset: 2px;
+  /* 03 §9 point 1: "On focus, it EXPANDS and shows scope chips." The expansion
+     is not decoration — three chips plus the input do not fit in 320px, and
+     without it the placeholder is clipped against the settings gear.
+     ⚠ Found on the rig. The chips were present, correctly labelled and
+     correctly styled in the DOM; only a screenshot showed them crowding the
+     field they live in. `tsc` cannot see a layout, and neither can 74/74. */
+  width: 520px;
+}
+
+#search-pills { display: flex; gap: 4px; flex: none; }
+
+/* 03 §9 point 1's scope chips. ⚠ Visually distinct from `.pill`: a pill is
+   something the user typed and can remove, a scope is a mode with exactly one
+   value always active. Making them look alike would invite trying to remove a
+   scope. */
+#search-scopes { display: flex; gap: 4px; flex: none; }
+.scope {
+  font-size: 0.6875rem; line-height: 1; padding: 3px 7px;
+  border-radius: 999px; white-space: nowrap; cursor: default;
+  border: 1px solid var(--text-tertiary); color: var(--text-secondary);
+}
+.scope.on {
+  background: var(--fill-selected); border-color: var(--fill-selected); color: #fff;
+}
+.pill {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 18px;
+  padding-inline: 6px; border-radius: 9px; white-space: nowrap;
+  background: var(--fill-selected); color: #fff; font-size: 0.6875rem;
+}
+.pill-f { opacity: .75; }
+.pill-x { display: inline-flex; cursor: default; opacity: .8; }
+.pill-x:hover { opacity: 1; }
+
+/* --- panes and layout modes (§3.4) --- */
+.panes {
+  display: grid; min-height: 0;
+  grid-template-columns: var(--sidebar-col, var(--sidebar-width)) var(--list-width) 1fr;
+  /* ⚠⚠ For `.acct-error`, which is positioned OUT of this grid. See its rule:
+     `.panes` has three explicit columns (two in the wide and list layouts), so
+     a fourth child lands in a new implicit ROW and pushes the reading pane
+     below the fold. That is exactly what happened on 2026-08-21 — tsc clean,
+     768 tests green, and the rig showed the reading pane stranded under a
+     half-height empty gradient. */
+  position: relative;
+}
+.shell[data-layout="wide"] .panes {
+  grid-template-columns: var(--sidebar-col, var(--sidebar-width)) 1fr;
+  grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+}
+.shell[data-layout="wide"] .sidebar { grid-row: 1 / span 2; }
+.shell[data-layout="list"] .panes {
+  grid-template-columns: var(--sidebar-col, var(--sidebar-width)) 1fr;
+}
+.shell[data-layout="list"] .reading { display: none; }
+/* An explicit track, not an animated one: transitioning grid-template-columns
+   left the computed value pinned at its start, and an `auto` track stopped
+   tracking the declared width. See 03 §4. */
+.shell[data-sidebar="off"] { --sidebar-col: 0px; }
+.shell[data-sidebar="off"] .sidebar { padding-inline: 0; border-inline-end: none; }
+
+.sidebar {
+  background: var(--bg-sidebar);
+  backdrop-filter: var(--sidebar-blur); -webkit-backdrop-filter: var(--sidebar-blur);
+  border-inline-end: 1px solid var(--separator);
+  padding: 8px; overflow: hidden auto; min-width: 0;
+}
+.sec {
+  display: flex; align-items: center; gap: 6px;
+  font: 600 0.6875rem/1.1 system-ui; letter-spacing: .4px; text-transform: uppercase;
+  color: var(--text-secondary); padding: 12px 8px 4px;
+}
+.sec .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ⚠⚠ AN ACCOUNT SECTION IS A COLUMN, NOT A ROW, since 2026-08-28. The heading
+   line holds the name, the dot and the count; anything describing a FAULT goes
+   underneath.
+   ❗ Measured, not preferred: the sidebar is 220px (`--sidebar-width`), about
+   200px usable, and a dot plus a push mark plus the "Can't sign in" chip took
+   roughly 115px of it. On the rig the account name rendered as `RIG ACCOU…`.
+   A status message that eats the identity of the thing it describes is the
+   wrong trade, and the row only grows while something is actually wrong. */
+.sec-acct { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.sec-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* ⚠ `text-transform: none`, unlike `.sec`. A section HEADING is uppercase
+   because it labels a region; a sentence telling the user what is wrong is not
+   a label, and "CAN'T SIGN IN" reads as another heading. `.sec-count` already
+   takes this position for the same reason. */
+.sec-notes {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  text-transform: none; letter-spacing: 0;
+}
+.sec-acct { cursor: default; border-radius: var(--radius-selection); padding-inline: 10px; }
+.sec-acct:hover { background: var(--fill-hover); }
+.sec-count {
+  margin-inline-start: auto; font-weight: 400; letter-spacing: 0; text-transform: none;
+  color: var(--text-secondary); font-size: 0.6875rem; font-variant-numeric: tabular-nums;
+}
+.status-syncing, .status-error, .status-offline, .status-idle {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+}
+.status-syncing { background: var(--fill-selected); animation: pulse 1.6s ease-in-out infinite; }
+.status-error { background: #E5484D; }
+.status-offline { background: transparent; border: 1px solid var(--text-tertiary); }
+/* §223's fourth state, added 2026-08-21 with `sync:progress`: healthy and NOT
+   currently in a pass. Until the event existed the dot could only ever say
+   "enabled and nothing is wrong", so it pulsed permanently and the animation
+   carried no information.
+   ⚠⚠ It differs from `.status-syncing` in OPACITY and not only in the absence
+   of the animation, because the rule below turns that animation off entirely
+   for a reader who asked for less motion — and two states that are identical
+   under `prefers-reduced-motion` are one state. */
+.status-idle { background: var(--fill-selected); opacity: .4; }
+/* 04 §2.5's IDLE watcher is broken for this account — live updates are gone,
+   polling is not.
+   ⚠⚠ NOT ROUND AND NOT RED, on purpose. It sits beside the §223 dot and must
+   not read as a fourth dot state: the dot says whether the ACCOUNT is healthy
+   (it is — it still polls), this says whether PUSH is. Making it another
+   circle in the error red would be read as "the account is broken", which is
+   the false alarm `account_status.rs` exists to avoid.
+   ⚠ A small hollow square in the secondary text colour: visible to someone
+   looking at the account, ignorable to someone who is not. It carries its
+   meaning in `title`/`aria-label`, not in colour alone — nothing here should
+   depend on distinguishing two similar hues. */
+/* ⚠⚠ NAMED `acct-` AND NOT `status-`, AND THAT IS LOAD-BEARING. The selftest
+   check "account status dots are distinguishable" selects
+   `.sec [class*='status-']` and asserts distinct classes have distinct looks.
+   Under its comparison — background, border width, border colour — this element
+   is IDENTICAL to `.status-offline` (both hollow, both --text-tertiary), so a
+   `status-` name would have failed a check that was passing, for a reason that
+   has nothing to do with the dots. It is not a dot state; the name now says so. */
+.acct-push-broken {
+  width: 6px; height: 6px; flex: none;
+  border: 1px solid var(--text-tertiary);
+  border-radius: 1px;
+  opacity: .8;
+}
+@keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+@media (prefers-reduced-motion: reduce) { .status-syncing { animation: none } }
+
+/* 02 §8: the breaker's backoff, "surfaced in the sidebar rather than hidden".
+   ⚠⚠ Deliberately NOT the error dot. 03:223 reserves red for the state that
+   needs the user, and `account_status.rs` lights it only for
+   `needs_reconsent` on purpose: a network blip that trips three passes must
+   not show the same signal as a revoked credential, or the signal stops
+   meaning anything. This is quiet by design. */
+/* ⚠ `margin-inline-start` is NO LONGER `auto`. These chips live in `.sec-notes`
+   now, which is their own line — pushing them to its end would strand them
+   against the far edge with the account name nowhere near. */
+.acct-backoff {
+  font-size: 0.6875rem;
+  font-weight: 400;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+/* A fault on OUR side — see `Blocked::LocalFault` and the ⚠⚠ in Sidebar.tsx.
+   ⚠ Drawn like `.acct-backoff` rather than like the error dot, deliberately.
+   03 §223 reserves red for "the user must act", and while signing in IS
+   something a user may have to act on, we do not yet know that: a locked
+   keyring unlocks itself the next time they type their password. Claiming
+   otherwise is the crying-wolf failure that section exists to prevent.
+   ⚠ `margin-inline-start: auto` is NOT repeated — when both chips render, the
+   first one takes the slack and they sit together at the end of the row rather
+   than fighting over it. */
+.acct-local-fault {
+  font-size: 0.6875rem;
+  font-weight: 400;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  /* ⚠ `flex: none` like `.acct-push-broken`. Without it the chip is shrinkable,
+     and a narrow sidebar resolves the overflow by squeezing whichever item
+     yields first — which is a layout that changes with the account NAME. */
+  flex: none;
+}
+
+
+.row {
+  display: flex; align-items: center; gap: 8px; min-height: 24px;
+  padding-inline: 8px; border-radius: var(--radius-selection); cursor: default;
+}
+.row:hover { background: var(--fill-hover); }
+.row[aria-selected="true"] { background: var(--fill-selected); color: #fff; }
+.row[aria-selected="true"] svg, .row[aria-selected="true"] .count { color: #fff; }
+.row svg { color: var(--fill-selected); }
+.row .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .count { margin-inline-start: auto; color: var(--text-secondary); font-size: 0.6875rem; }
+/* §4: a VIP-unread count takes the accent — deliberately the accent and not a
+   bolder weight, because weight already means "unread" in the message list. */
+.row .count.vip { color: var(--fill-selected); font-variant-numeric: tabular-nums; }
+.row.kid { padding-inline-start: 28px; }
+.chev {
+  display: inline-flex; align-items: center; justify-content: center; width: 12px;
+  flex: none; color: var(--text-tertiary); cursor: default;
+  transition: transform var(--motion-fast) ease;
+}
+.chev.open { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none } }
+
+/* --- message list (§5) --- */
+.list {
+  background: var(--bg-content); border-inline-end: 1px solid var(--separator);
+  overflow-y: auto; min-width: 0;
+}
+/* 03 §5's virtualised list. The rows are absolutely positioned inside a spacer
+   whose height is the whole mailbox, so the scrollbar is proportional to the
+   MAIL rather than to what has been fetched. */
+.vrows { position: relative; width: 100%; }
+.vrow { position: absolute; top: 0; inset-inline: 0; }
+/* ⚠ Fixed height, per 03 §5 — "so scroll position math is exact". The paged
+   path leaves `.msg` content-sized, which is why this rule is scoped here. */
+.vrow > .msg { height: 100%; box-sizing: border-box; overflow: hidden; }
+.msg-pending { opacity: .35; }
+
+.lhead {
+  display: none; align-items: center; gap: 10px; min-height: 26px; padding: 4px 14px;
+  font-size: 0.6875rem; color: var(--text-tertiary);
+  border-bottom: 1px solid var(--separator);
+}
+/* ⚠ Shown only when View → Show Sort Bar asks for it. There is deliberately NO
+   `:hover` rule here: this was `.list:hover .lhead { display: flex }`, which
+   pushed every row down 26px whenever the pointer entered the list and pulled
+   them back when it left. A row that moves under the cursor turns a click into
+   a click on the wrong message. A self-test check pins the absence of any
+   hover rule for this element, because re-adding one would look like a tidy-up. */
+.lhead.on { display: flex; }
+.lhead-l { text-transform: uppercase; letter-spacing: .4px; }
+.lhead-o { cursor: default; padding-inline: 5px; border-radius: 4px; }
+.lhead-o:hover { background: var(--fill-hover); color: var(--text-secondary); }
+.lhead-o.on { color: var(--fill-selected); }
+
+.msg {
+  padding: 9px 14px 10px 26px; border-bottom: 1px solid var(--separator);
+  position: relative; cursor: default;
+}
+.msg[aria-selected="true"] { background: var(--fill-selected); color: #fff; }
+.msg[aria-selected="true"] .prev, .msg[aria-selected="true"] .when { color: rgba(255,255,255,.8); }
+.msg .dot {
+  position: absolute; inset-inline-start: 10px; top: 14px;
+  width: 8px; height: 8px; border-radius: 50%; background: var(--fill-selected);
+}
+.msg[aria-selected="true"] .dot { background: #fff; }
+.msg .from { display: flex; font-weight: 600; }
+.msg .when { margin-inline-start: auto; font-weight: 400; font-size: 0.6875rem; color: var(--text-secondary); }
+.msg .subject { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.msg .prev { display: flex; align-items: center; gap: 6px; min-width: 0;
+             color: var(--text-secondary); font-size: 0.75rem; }
+/* min-width:0 on the shrinking child is load-bearing: a flex item will not
+   shrink below its content without it, so the text keeps full width, loses its
+   ellipsis, and pushes the indicators out of the row entirely. */
+.msg .subject > .txt, .msg .prev > .txt {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ind { display: inline-flex; align-items: center; gap: 2px; flex: none; color: var(--text-tertiary); }
+.msg[aria-selected="true"] .ind { color: rgba(255,255,255,.75); }
+.ind-flag { color: #E9873D; }
+.msg[aria-selected="true"] .ind-flag { color: #FFD9B8; }
+.ind-thread {
+  font-size: 0.6875rem; font-variant-numeric: tabular-nums;
+  padding-inline: 4px; border-radius: 8px; background: var(--fill-hover); cursor: default;
+}
+.ind-thread svg { transition: transform var(--motion-fast) ease; }
+.ind-thread.open svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .ind-thread svg { transition: none } }
+/* §5: children indent with a hairline connector — it says "these belong to the
+   row above" without a second border. */
+.msg.child { padding-inline-start: 46px; }
+.msg.child::before {
+  content: ""; position: absolute; inset-block: 0; inset-inline-start: 30px;
+  width: 1px; background: var(--separator);
+}
+.empty { padding: 40px 20px; text-align: center; color: var(--text-tertiary); }
+.empty-title { font: 600 0.8125rem system-ui; color: var(--text-secondary); margin-bottom: 4px; }
+.empty-sub { font-size: 0.75rem; }
+
+/* --- reading pane (§6) --- */
+.reading { padding: 22px 26px; overflow-y: auto; min-width: 0; }
+.reading h1 { font: 600 1.0625rem/1.3 system-ui; margin-bottom: 14px; }
+.hdr {
+  display: flex; align-items: center; gap: 10px; padding-bottom: 14px;
+  border-bottom: 1px solid var(--separator); margin-bottom: 18px;
+}
+.hdr-main { min-width: 0; }
+.avatar {
+  width: 32px; height: 32px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--fill-selected); color: #fff; font: 600 0.75rem system-ui;
+}
+.hdr .who { font-weight: 600; }
+.hdr .to { color: var(--text-secondary); font-size: 0.75rem; }
+.hdr .date { margin-inline-start: auto; color: var(--text-secondary); font-size: 0.75rem; }
+.hdr-detail {
+  display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px;
+  padding: 0 0 14px 42px; margin-top: -8px; font-size: 0.78125rem;
+}
+.drow { display: contents; }
+.dlabel { color: var(--text-tertiary); text-align: end; }
+.dval { color: var(--text-secondary); min-width: 0; overflow-wrap: anywhere; }
+.body { font: 0.875rem/1.5 system-ui; max-width: 62ch; }
+
+/* 10 §4 layer 3 — the isolated frame.
+   ⚠ `border: 0` is cosmetic; everything that matters about this element is in
+   the `sandbox` attribute in ReadingPane.tsx, not here. A future edit that
+   moves layout onto the iframe must not touch that attribute. */
+.body-frame {
+  width: 100%;
+  min-height: 320px;
+  height: 60vh;
+  border: 0;
+  background: transparent;
+  display: block;
+}
+
+/* ⚠ A body that could not be produced says so. An empty pane is
+   indistinguishable from a message with no text. */
+.body-error { color: var(--text-secondary); font-style: italic; }
+.body-loading { color: var(--text-secondary); }
+
+/* 03 §276's "Blocked N remote images" notice. */
+.blocked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 7px 10px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  font-size: 0.8125rem;
+}
+.blocked-n { flex: 1; }
+.blocked-btn {
+  font: inherit;
+  color: var(--fill-selected);
+  background: none;
+  border: 1px solid var(--separator);
+  border-radius: 5px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.blocked-btn:hover { background: var(--fill-hover); }
+
+/* 10 §4 layer 6 — where a link would have gone. */
+.linkbar {
+  margin: 0 26px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  font-size: 0.8125rem;
+}
+.linkbar-url { font-family: ui-monospace, monospace; word-break: break-all; }
+.linkbar-idn { margin-top: 6px; color: var(--text-secondary); }
+.linkbar-note { margin: 6px 0; color: var(--text-secondary); }
+.chips {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; padding-top: 16px;
+  border-top: 1px solid var(--separator);
+}
+.chip {
+  display: flex; align-items: center; gap: 6px; min-height: 28px; padding-inline: 10px;
+  border-radius: var(--radius-selection); border: 1px solid var(--separator);
+  background: var(--bg-raised); font-size: 0.75rem; cursor: default;
+}
+.chip:hover { background: var(--fill-hover); }
+.chip-s { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+
+.bulk {
+  height: 100%; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 18px; color: var(--text-secondary);
+}
+.bulk-count { font: 600 0.9375rem system-ui; color: var(--text-primary); }
+.bulk-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.bulk-btn {
+  display: flex; align-items: center; gap: 6px; min-height: 30px; padding-inline: 12px;
+  border-radius: var(--radius-selection); border: 1px solid var(--separator);
+  background: var(--bg-raised); color: var(--text-primary); font-size: 0.78125rem;
+  cursor: default;
+}
+.bulk-btn:hover { background: var(--fill-hover); }
+
+/* `statusbar`, not `status`: the sidebar's account status DOT also carried a
+   `status` class, so the bar's flex rules applied to the dot and made every dot
+   measure identically — the check that says they must be distinguishable was
+   right, and the class collision was the bug. */
+.statusbar {
+  display: flex; align-items: center; gap: 14px; min-height: 24px; padding-inline: 14px;
+  font-size: 0.71875rem; color: var(--text-secondary); background: var(--bg-chrome);
+  border-top: 1px solid var(--separator);
+}
+.statusbar .right { margin-inline-start: auto; }
+
+/* --- §7 compose window --------------------------------------------------- */
+#compose { display: grid; grid-template-rows: auto auto 1fr auto; height: 100%; min-height: 0; }
+#compose-bar {
+  display: flex; align-items: center; min-height: 44px; padding-inline: 12px; gap: 8px;
+  background: var(--bg-chrome); border-bottom: 1px solid var(--separator);
+}
+.cbar-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.btn-send {
+  display: inline-flex; align-items: center; min-height: 26px; padding-inline: 14px;
+  border-radius: var(--radius-selection); background: var(--fill-selected); color: #fff;
+  font-size: 0.78125rem; font-weight: 600; cursor: default;
+}
+.btn-send:hover { filter: brightness(1.08); }
+#compose-fields {
+  padding: 10px 14px; display: grid; gap: 6px; border-bottom: 1px solid var(--separator);
+}
+.cfield { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 24px; }
+.cfield label {
+  width: 58px; flex: none; text-align: end; color: var(--text-tertiary); font-size: 0.78125rem;
+}
+.cfield input {
+  flex: 1; min-width: 80px; border: none; outline: none; background: transparent;
+  color: var(--text-primary); font: inherit; padding: 0;
+}
+.cfrom { color: var(--text-secondary); font-size: 0.8125rem; }
+.cfrom-select {
+  border: none; outline: none; background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: 0.8125rem;
+  padding: 0; cursor: default;
+}
+.cc-toggle {
+  margin-inline-start: auto; font-size: 0.6875rem; color: var(--text-tertiary);
+  padding: 1px 6px; border-radius: 4px; cursor: default;
+}
+.cc-toggle:hover { background: var(--fill-hover); color: var(--text-secondary); }
+.ctokens { display: flex; gap: 4px; flex-wrap: wrap; }
+/* §7: an unresolvable address is amber and still sendable — a warning about a
+   likely typo, not a refusal to send something the user may well mean. */
+.rcpt {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 20px;
+  padding-inline: 8px; border-radius: 10px; font-size: 0.6875rem;
+  background: var(--fill-selected); color: #fff;
+}
+.rcpt.unresolved { background: #B26B00; }
+.rcpt-x { cursor: default; opacity: .8; }
+.rcpt-x:hover { opacity: 1; }
+#compose-body { padding: 16px 14px; overflow-y: auto; outline: none;
+                font: 0.875rem/1.5 system-ui; min-height: 0; }
+#compose.drop-active #compose-body { outline: 2px dashed var(--fill-selected); outline-offset: -6px; }
+#compose-attachments {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px;
+  border-top: 1px solid var(--separator); background: var(--bg-chrome);
+}
+.cattach {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 22px;
+  padding: 2px 8px; border-radius: 6px; background: var(--fill-hover);
+  color: var(--text-primary); font-size: 0.75rem;
+}
+.cattach-size { color: var(--text-tertiary); font-size: 0.6875rem; }
+.cattach-warn { color: #B26B00; font-size: 0.6875rem; align-self: center; }
+.btn-undo {
+  padding: 2px 8px; border-radius: 4px; border: 1px solid var(--separator);
+  background: var(--fill-selected); color: #fff; font-size: 0.6875rem;
+  font-weight: 600; cursor: default;
+}
+.btn-draft {
+  padding: 2px 8px; border-radius: 4px; border: 1px solid var(--separator);
+  background: transparent; color: var(--text-secondary); font-size: 0.6875rem;
+  font-weight: 500; cursor: default;
+}
+.btn-draft:hover { background: var(--fill-hover); color: var(--text-primary); }
+.csafety-warn { color: #B26B00; font-size: 0.6875rem; font-weight: 500; }
+.sblock { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--separator); }
+.sheet-sub { margin: 0 0 8px; font-size: 0.8125rem; font-weight: 600; color: var(--text-primary); }
+.s-sig {
+  width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 6px 8px;
+  border-radius: 6px; border: 1px solid var(--separator);
+  background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 0.75rem;
+}
+.srule-row { justify-content: space-between; }
+.srule-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.srule-add input, .srule-add select {
+  padding: 4px 6px; border-radius: 4px; border: 1px solid var(--separator);
+  background: var(--bg-surface); color: var(--text-primary); font-size: 0.75rem;
+}
+#compose-foot {
+  display: flex; align-items: center; gap: 10px; min-height: 34px; padding-inline: 12px;
+  background: var(--bg-chrome); border-top: 1px solid var(--separator);
+  font-size: 0.6875rem; color: var(--text-tertiary);
+}
+.fmt { display: flex; gap: 2px; }
+.fmt .tb { width: 26px; min-height: 24px; font-weight: 600; }
+#compose[data-richtext="off"] .fmt { display: none; }
+#c-draft { margin-inline-start: auto; }
+
+/* --- menu dropdowns (03 §3.2) ------------------------------------------------
+   The bar is a discovery surface and an accessibility surface, never the sole
+   path to a capability, so these rows mirror commands that also exist on the
+   toolbar or a shortcut. --- */
+.menu.open > .title { background: var(--fill-hover); }
+.dropdown {
+  position: absolute; inset-block-start: 100%; inset-inline-start: 0;
+  min-width: 200px; padding: 4px; z-index: 60;
+  background: var(--bg-raised);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--shadow-sheet);
+  /* A long menu must not push the window taller than the screen. */
+  max-height: min(70vh, 520px); overflow-y: auto;
+}
+.mi {
+  display: grid; grid-template-columns: 16px 1fr auto; align-items: center;
+  gap: 6px; padding: 4px 8px; border-radius: var(--radius-selection);
+  font-size: 0.8125rem; white-space: nowrap; cursor: default;
+}
+.mi:hover:not(.off) { background: var(--fill-selected); color: #fff; }
+.mi:hover:not(.off) .maccel { color: rgba(255, 255, 255, 0.75); }
+/* Unavailable rows are dimmed but still readable — an item nobody can read is
+   not a roadmap, it is noise. They carry the reason in a title attribute. */
+.mi.off { color: var(--text-tertiary); }
+.mcheck { width: 16px; text-align: center; font-size: 0.75rem; }
+.maccel { color: var(--text-secondary); font-size: 0.75rem; padding-inline-start: 18px; }
+.msep { height: 1px; margin: 4px 6px; background: var(--separator); }
+
+/* --- settings sheet (03 §11) ------------------------------------------------ */
+.sheet-scrim {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding-block-start: 12vh; background: rgba(0, 0, 0, 0.28);
+}
+/* ⚠⚠ `max-height` + scroll added 2026-09-01 WITH the Accounts pane, because
+   this sheet stopped being a fixed set of controls the day it began holding a
+   list whose length comes from the store. Four accounts fit; nothing bounded
+   the fifth, and the control that pushes off the bottom first is `Done` — the
+   sheet's only way out other than Escape. */
+.sheet {
+  width: min(460px, 92vw); padding: 18px 20px 14px;
+  max-height: 86vh; overflow-y: auto;
+  background: var(--bg-raised); color: var(--text-primary);
+  border-radius: 12px; box-shadow: var(--shadow-sheet);
+}
+.sheet-title { margin: 0 0 12px; font-size: 0.9375rem; font-weight: 600; }
+.srow {
+  display: flex; align-items: center; gap: 8px;
+  padding-block: 6px; font-size: 0.8125rem;
+}
+.slabel { min-width: 150px; }
+.shint {
+  margin: 12px 0 0; padding-block-start: 10px; border-top: 1px solid var(--separator);
+  font-size: 0.75rem; color: var(--text-secondary); line-height: 1.45;
+}
+/* ⚠⚠ STICKY, ADDED 2026-09-01. With three accounts in the pane the sheet
+   already overflowed at 1400x900 and `Done` was BELOW THE FOLD — photographed,
+   not predicted. Scrolling reached it, but the sheet's only other way out is
+   Escape, and a modal whose visible area contains no exit is the shape a user
+   reads as "stuck". Pinning the actions means the exit cannot leave the screen
+   however many accounts the store holds.
+   ⚠ `bottom: -14px` cancels `.sheet`'s own bottom padding, so the bar sits
+   flush rather than floating above a strip of background. */
+.sheet-actions {
+  display: flex; justify-content: flex-end; margin-block-start: 14px;
+  position: sticky; bottom: -14px; z-index: 1;
+  padding-block: 10px; background: var(--bg-raised);
+}
+.btn {
+  padding: 5px 14px; border-radius: 6px; font-size: 0.8125rem;
+  border: 1px solid var(--separator); background: var(--bg-content);
+  color: var(--text-primary); cursor: default;
+}
+.btn.primary { background: var(--fill-selected); border-color: transparent; color: #fff; }
+
+/* Keyboard operability is visible, not merely present — 03 §15. */
+.mi:focus-visible, .title:focus-visible, .btn:focus-visible {
+  outline: 2px solid var(--fill-selected); outline-offset: -2px;
+}
+
+/* ── 03 §14 onboarding ────────────────────────────────────────────────────
+   ⚠⚠ REWRITTEN 2026-08-20 AFTER LOOKING AT IT ON THE RIG. The first version
+   used `var(--surface)`, `var(--border)`, `var(--text)`, `var(--accent)` and
+   `var(--text-dim)` — NONE of which exist in tokens.css. Every one fell back
+   to nothing, so the panel had no background and the shell showed straight
+   through it, and both input fields were invisible.
+   ❗ `tsc` was clean and the nine-image matrix was 74/74 throughout: the DOM
+   was correct and the screen was unusable. This is session 9's lesson exactly
+   — "a DOM check would have found that drag region present and called it
+   working" — and it is why the screenshot is a separate check.
+   ⚠ It now reuses the `.sheet` pattern's tokens, so onboarding is styled by
+   the same values as Settings rather than by a second private palette. */
+.onboarding-scrim {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding-block-start: 8vh; background: rgba(0, 0, 0, 0.28);
+  overflow: auto;
+}
+.onboarding {
+  width: min(520px, 92vw);
+  max-height: 84vh;
+  overflow: auto;
+  padding: 18px 20px 16px;
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sheet);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.onboarding-steps {
+  display: flex; gap: 14px; list-style: none; margin: 0; padding: 0;
+  font-size: 0.75rem; color: var(--text-tertiary);
+}
+.onboarding-steps .current { color: var(--text-primary); font-weight: 600; }
+.onboarding-steps .done { color: var(--text-secondary); }
+.onboarding-screen { display: flex; flex-direction: column; gap: 8px; }
+.onboarding-screen h2 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+.onboarding-screen label { font-size: 0.8125rem; color: var(--text-secondary); }
+.onboarding-screen input[type="email"],
+.onboarding-screen input[type="password"],
+/* ⚠ `select` TOO, added 2026-09-02 with the connection-security picker. A
+   bare `select` inherits none of this and renders as the platform's default
+   control — a differently-shaped, differently-sized box sitting between two
+   styled inputs. ❗ `tsc` cannot see this and no assertion in the estate looks
+   at it; it is the class of defect the viewport screenshot exists to catch,
+   and session 31 found every one of its UI defects that way. */
+.onboarding-manual input,
+.onboarding-manual select {
+  padding: 7px 9px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--bg-content);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  width: 100%;
+}
+.onboarding-manual { display: flex; flex-direction: column; gap: 6px; }
+/* ⚠ `appearance: none` would drop the disclosure arrow with nothing replacing
+   it, leaving a control that looks exactly like a text box and does not accept
+   typing. Left as the platform's, which is the one part of a `select` worth
+   keeping. */
+.onboarding-manual select { cursor: pointer; }
+.onboarding-note {
+  font-size: 0.75rem; color: var(--text-secondary); line-height: 1.45; margin: 0;
+}
+.onboarding-error { font-size: 0.8125rem; color: #ff6b6b; line-height: 1.45; }
+.onboarding-ok { font-size: 0.8125rem; color: var(--text-primary); }
+.onboarding-nav {
+  display: flex; gap: 8px; justify-content: flex-end;
+  margin-block-start: 4px; padding-block-start: 12px;
+  border-top: 1px solid var(--separator);
+}
+.onboarding-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.8125rem; }
+.onboarding .disabled, .onboarding-cards .disabled { color: var(--text-tertiary); }
+.onboarding fieldset { border: 1px solid var(--separator); border-radius: 8px; padding: 10px 12px; }
+.onboarding legend { font-size: 0.75rem; color: var(--text-secondary); padding: 0 4px; }
+/* ⚠ `gap`, not nothing: without it the radio sits flush against its label
+   ("●Light"), which the rig showed and no assertion would have. */
+.onboarding fieldset label {
+  display: flex; align-items: baseline; gap: 7px;
+  padding-block: 4px; color: var(--text-primary);
+}
+.onboarding fieldset label input { flex: none; }
+.onboarding button {
+  padding: 6px 12px; border-radius: 6px; font-size: 0.8125rem;
+  border: 1px solid var(--separator);
+  background: var(--bg-chrome); color: var(--text-primary); cursor: pointer;
+}
+.onboarding button:disabled { color: var(--text-tertiary); cursor: default; }
+.onboarding button.linklike {
+  background: none; border: none; color: var(--text-primary);
+  text-decoration: underline; padding: 0; text-align: left; width: fit-content;
+}
+
+/* 03 §223's account error detail — "Clicking the error dot opens the account's
+   error detail, NOT settings". A panel beside the sidebar rather than a modal:
+   the user is looking at the dot they clicked, and a modal would cover the
+   thing that explains why it is there.
+
+   ⚠ Sized in `ch` rather than `px` so the provider's own code — `invalid_grant`
+   and friends — cannot be clipped at a narrow window. 03 §14's onboarding
+   shipped two invisible inputs past a clean tsc; a panel whose content
+   overflows is the same failure with a different symptom. */
+/* ⚠⚠ ABSOLUTE, and out of the grid on purpose — see `.panes`. Adding it as a
+   fourth grid child broke the whole layout, and neither `tsc` nor the matrix
+   could see it: 03 §14's lesson is that only the screen can.
+
+   ⚠ Anchored to the sidebar's own column variable rather than a fixed offset,
+   so it stays put when the sidebar is collapsed (`--sidebar-col: 0`) instead of
+   floating over the message list. */
+.acct-error {
+  position: absolute; z-index: 5;
+  inset-block: 0;
+  inset-inline-start: var(--sidebar-col, var(--sidebar-width));
+  width: 46ch;
+  max-width: calc(100% - var(--sidebar-col, var(--sidebar-width)));
+  box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 16px; overflow-y: auto;
+  /* ⚠⚠ `--bg-content`, which is OPAQUE. `--bg-chrome` is `rgba(…, 0.80)` and
+     every element that uses it also sets `backdrop-filter`; this panel does
+     not, so on the rig the message list's "This mailbox is empty" read
+     straight through the text explaining why the account had stopped. */
+  background: var(--bg-content); border-inline-end: 1px solid var(--separator);
+  color: var(--text-primary); font-size: 0.8125rem; line-height: 1.45;
+}
+/* ⚠ No `box-shadow`: the border is enough separation against an opaque panel,
+   and one fewer composited layer is worth having on WebKitGTK.
+
+   ⚠⚠ **A HYPOTHESIS THAT WAS MEASURED AND DISPROVED, RECORDED SO NOBODY
+   RE-RUNS IT.** On :94 the frame captured immediately after this panel mounts
+   showed a solid `rgb(0,0,0)` rectangle over the SIDEBAR at (80,190) — nowhere
+   near the panel. The shadow looked like the culprit (the sidebar sets
+   `backdrop-filter`, and composited shadows over backdrop-filtered layers do
+   produce artefacts). Removing it changed nothing: still `srgb(0,0,0)`.
+   What actually clears it is ANY repaint — moving the pointer alone returns
+   `srgb(73,74,85)`, as does a resize. It is a transient WebKitGTK 605.1.15
+   compositing artefact on first paint, not a layout fault here, and it is NOT
+   worth working around in CSS.
+   ⚠ It is worth knowing when screenshotting the rig: capture after a repaint,
+   or a black box will be attributed to whatever changed last. */
+/* ⚠ `overflow-wrap`, not just wrapping: the message embeds an ADDRESS, which
+   has no spaces to break at. Without this a long address overflows the panel
+   and is clipped — which is how "…needs you to sign in again before i" lost
+   its last two words on the rig. */
+.acct-error p { overflow-wrap: anywhere; }
+.acct-error-head { display: flex; align-items: center; gap: 8px; }
+.acct-error-head strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-error-close {
+  flex: none; border: 0; background: transparent; cursor: pointer;
+  color: var(--text-secondary); font-size: 1.125rem; line-height: 1;
+  padding: 2px 6px; border-radius: var(--radius-selection);
+}
+.acct-error-close:hover { background: var(--fill-hover); color: var(--text-primary); }
+.acct-error-msg { margin: 0; }
+.acct-error-since, .acct-error-detail, .acct-error-result {
+  margin: 0; color: var(--text-secondary); font-size: 0.75rem;
+}
+/* ⚠ `break-all`: a provider code is not a word and will not wrap on spaces. */
+.acct-error-detail code {
+  font-family: ui-monospace, monospace; word-break: break-all;
+  background: var(--fill-hover); border-radius: 3px; padding: 1px 4px;
+}
+.acct-error-action {
+  align-self: flex-start; margin-top: 4px;
+  border: 1px solid var(--separator); border-radius: var(--radius-selection);
+  background: var(--fill-selected); color: #fff;
+  padding: 6px 12px; font: inherit; cursor: pointer;
+}
+.acct-error-action:hover:not(:disabled) { filter: brightness(1.08); }
+/* ⚠ Visibly disabled, not merely inert. A second authorization would race the
+   first and, on a provider that rotates refresh tokens, invalidate it — so the
+   button being unpressable has to be legible, not just true. */
+.acct-error-action:disabled { opacity: .55; cursor: default; }
+
+/* 03 §9 point 2's grouped suggestion list.
+   ⚠ Positioned against `.search`, which is why that has `position: relative`
+   below — without it the list anchors to the toolbar and drifts as pills are
+   added. */
+#search-suggestions {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 40;
+  max-height: 320px; overflow-y: auto;
+  background: var(--fill-raised, var(--bg-elevated, #2a2a2e));
+  border: 1px solid var(--stroke, rgba(255,255,255,.12));
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.32);
+  padding: 4px 0;
+}
+.sugg-kind {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .06em;
+  opacity: .55; padding: 6px 10px 2px;
+}
+.sugg {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 4px 10px; cursor: default; font-size: 12px;
+}
+/* ⚠ The active row is styled from `active`, which the KEYBOARD owns — not from
+   :hover. A list where the mouse and the arrow keys disagree about what Enter
+   will choose is the defect this avoids. `onMouseEnter` sets `active`, so the
+   pointer moves the same cursor rather than a second one. */
+.sugg.on { background: var(--fill-selected, rgba(255,255,255,.10)); }
+.sugg-f { opacity: .55; font-variant-numeric: tabular-nums; }
+.sugg-l { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sugg-d { opacity: .45; font-size: 11px; }
+
+/* ── 03 §9 point 5: smart mailboxes ─────────────────────────────────────── */
+
+/* The transient "Search Results" item. §4's row anatomy is unchanged — 24 px,
+   16 px glyph, label — because it IS a mailbox row while it exists.
+   ⚠ Italic label, not a different colour. The row already uses colour for
+   selection and for VIP counts, and a third meaning on the same channel is
+   unreadable; italic says "this one is not permanent" without competing. */
+.row-transient .lbl { font-style: italic; }
+
+/* The remove affordance. ⚠ Hidden until the row is hovered or something inside
+   it has focus — a delete control on every row, always visible, is a row the
+   user is one mis-click away from losing. `:focus-within` is what keeps it
+   reachable by keyboard, where there is no hover at all. */
+.smart-remove {
+  margin-inline-start: auto; display: inline-flex; align-items: center;
+  justify-content: center; width: 16px; height: 16px; border-radius: 4px;
+  opacity: 0; color: var(--text-secondary);
+}
+.row:hover .smart-remove, .row:focus-within .smart-remove { opacity: 1; }
+.smart-remove:hover { background: var(--fill-hover); color: var(--text-primary); }
+/* ⚠ Visible whenever it has focus, whatever the parent is doing — an control
+   that is only revealed on hover and never on focus is invisible to the
+   keyboard user who has just tabbed onto it. */
+.smart-remove:focus-visible { opacity: 1; outline: 2px solid var(--fill-selected); }
+
+/* The inline naming row `⌘⇧S` opens. */
+.row-naming { cursor: text; }
+.smart-name {
+  flex: 1; min-width: 0; background: var(--fill-hover); color: var(--text-primary);
+  border: 1px solid var(--fill-selected); border-radius: var(--radius-selection);
+  padding: 1px 6px; font: inherit; font-size: 0.8125rem;
+}
+.smart-name:focus { outline: none; }
+/* `smart::save`'s own sentence. ⚠ Indented to the label column so it reads as
+   belonging to the row above it rather than as a row of its own. */
+.row-naming-error {
+  /* ⚠ #E5484D is the literal `.status-error` already uses — there is no
+     --danger token, and inventing one here would put the error colour in
+     two places that could drift. */
+  padding: 2px 8px 4px 32px; font-size: 0.6875rem; color: #E5484D;
+  line-height: 1.3;
+}
+
+/* ── 03 §11's Accounts pane ───────────────────────────────────────────────
+   ⚠ Reuses the sheet's tokens and the sidebar's `status-*` dots rather than
+   defining a second look for either. The onboarding CSS above is the standing
+   warning about inventing names: its first version used five `var()`s that do
+   not exist in tokens.css, every one fell back to nothing, and the panel had
+   no background at all on the rig.
+   ⚠ The dot in a row is nudged up to sit on the display-name line rather than
+   centring across two lines of text. */
+/* ⚠ `padding-block-end` leaves room for the STICKY actions bar to overlay
+   empty space rather than the last control. Without it "Add another account"
+   sat half-hidden behind `Done` at rest — reachable by scrolling, and reading
+   like a rendering fault. Photographed, not predicted. */
+.accounts {
+  margin-block-start: 18px; padding-block-start: 14px;
+  padding-block-end: 46px; border-top: 1px solid var(--separator);
+}
+/* ⚠ The LIST is what grows with the store, so the cap belongs here rather than
+   only on the sheet: bounding it keeps the surrounding controls where they are
+   instead of letting a long list push everything else out of view. */
+.account-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; }
+/* ⚠⚠ THE ACTIONS GET THEIR OWN LINE, AND THE FIRST VERSION DID NOT.
+   With all three buttons present — *Sign in again*, *Resume*, *Remove…*, which
+   is what a paused AND expired account shows — the row ran out of width and
+   `text-overflow: ellipsis` spent it on the EMAIL: `lucas@e…`. In the one pane
+   whose job is choosing which account to delete, the address is the identity,
+   and two accounts at the same provider would have been indistinguishable at
+   the moment of choosing. **Caught by the screenshot; `tsc` was clean and no
+   test looks at width.**
+   ⚠ `flex: 1 0 100%` rather than a narrower sheet or smaller buttons: the row
+   has to survive a button count this component does not control. */
+.account-row {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px;
+  padding-block: 8px; border-bottom: 1px solid var(--separator);
+  font-size: 0.8125rem;
+}
+.account-row:last-child { border-bottom: 0; }
+.account-row .status { margin-block-start: 5px; }
+.account-id { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.account-id strong { font-weight: 600; }
+/* ⚠ `anywhere`, not `ellipsis`. A very long address now WRAPS rather than
+   being cut: in this pane the address is what tells two accounts apart, and a
+   truncated one is worse than a taller row. */
+.account-email {
+  color: var(--text-secondary); font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+/* ⚠ `auto` margin rather than a fixed column: the state sentence varies from
+   "Syncing" to "Syncing on a timer — push is not working", and a fixed width
+   either truncates the long one or leaves a gap beside the short one. */
+.account-state {
+  margin-inline-start: auto; padding-inline: 10px; flex: none;
+  color: var(--text-secondary); font-size: 0.75rem; text-align: end;
+}
+.account-actions {
+  display: flex; gap: 6px; flex: 1 0 100%;
+  justify-content: flex-end; margin-block-start: 2px;
+}
+.account-actions button {
+  padding: 3px 9px; border-radius: 6px; font-size: 0.75rem;
+  border: 1px solid var(--separator); background: var(--bg-content);
+  color: var(--text-primary); cursor: default;
+}
+.account-actions button:disabled { opacity: 0.5; }
+/* ⚠⚠ Red on the BORDER and the TEXT, not a filled red button. A solid red
+   primary is the shape of a confirm-and-go control; this one only opens a
+   dialog, and dressing it as the destructive act itself would train the user
+   to expect the deletion one click earlier than it happens. */
+.account-actions .danger, .btn.danger { color: #E5484D; border-color: #E5484D; }
+.btn.danger:disabled { opacity: 0.5; }
+.account-add { margin-block-start: 12px; }
+
+/* 03 §5's thread count chevron — shown only where the STORE collapsed the row.
+   ⚠ Reuses `.ind`'s box so it lines up with the attachment and flag marks
+   rather than defining a third indicator geometry. Tabular figures so a column
+   of counts does not jitter as the digits change. */
+.ind-thread {
+  font-size: 0.6875rem; font-variant-numeric: tabular-nums;
+  padding-inline: 5px; border-radius: 8px;
+  background: var(--fill-hover); color: var(--text-secondary);
+}
+
+
+/* --- M3 Calendar, Contacts, iMIP, and Compose Autocomplete --- */
+.ac-anchor { position: relative; }
+.ac-dropdown {
+  position: absolute;
+  left: 64px;
+  right: 8px;
+  top: 100%;
+  z-index: 30;
+  list-style: none;
+  background: var(--bg-raised);
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  box-shadow: var(--shadow-sheet);
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.ac-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.ac-option:hover { background: var(--fill-hover); }
+.ac-tag {
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--fill-hover);
+}
+
+.imip-card {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.imip-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+.imip-method {
+  margin-inline-start: auto;
+  font-size: 0.6875rem;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--fill-hover);
+  color: var(--text-secondary);
+}
+.imip-meta, .imip-diff {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+.imip-warn {
+  font-size: 0.75rem;
+  color: #E5484D;
+  background: rgba(229, 72, 77, 0.12);
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.imip-actions { display: flex; gap: 6px; margin-top: 2px; }
+
+.cal-shell {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-content);
+}
+.cal-rail {
+  width: 240px;
+  flex: none;
+  border-inline-end: 1px solid var(--separator);
+  background: var(--bg-sidebar);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.cal-rail-tabs { display: flex; gap: 4px; }
+.cal-tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--separator);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.cal-tab.active {
+  background: var(--fill-selected);
+  border-color: var(--fill-selected);
+  color: #FFFFFF;
+}
+.cal-mini-head { font-weight: 600; font-size: 0.75rem; margin-bottom: 6px; }
+.cal-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+.cal-mini-w { font-size: 0.625rem; color: var(--text-tertiary); }
+.cal-mini-day {
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.6875rem;
+  padding: 3px 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.cal-mini-day.dim { color: var(--text-tertiary); }
+.cal-mini-day.sel { background: var(--fill-selected); color: #FFFFFF; }
+.cal-list-section { display: flex; flex-direction: column; gap: 6px; }
+.cal-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.cal-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.cal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cal-contacts { display: flex; flex-direction: column; gap: 8px; }
+.cal-contacts-head { display: flex; justify-content: space-between; align-items: center; }
+.cal-contact-form {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-raised);
+  border: 1px solid var(--separator);
+}
+.cal-contact-form input[type="text"],
+.cal-contact-form input[type="email"] {
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--separator);
+  background: var(--bg-content);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+}
+.cal-vip-chk { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; }
+.cal-form-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.cal-contact-list { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.cal-contact-row {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+.cal-contact-row:hover { background: var(--fill-hover); }
+.cal-contact-row span { color: var(--text-secondary); font-size: 0.6875rem; }
+
+.cal-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+  position: relative;
+  overflow: auto;
+}
+.cal-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.cal-nav, .cal-views { display: flex; align-items: center; gap: 6px; }
+.cal-heading { font-size: 1rem; font-weight: 600; margin-inline-start: 6px; }
+.cal-view-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--separator);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.cal-view-btn.active {
+  background: var(--fill-selected);
+  border-color: var(--fill-selected);
+  color: #FFFFFF;
+}
+.cal-nl { display: flex; flex-direction: column; gap: 6px; }
+.cal-nl-input {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--separator);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+}
+.cal-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cal-chip {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--fill-hover);
+  border: 1px solid var(--separator);
+}
+.cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border-top: 1px solid var(--separator);
+  border-left: 1px solid var(--separator);
+  flex: 1 1 auto;
+}
+.cal-dow {
+  padding: 4px 6px;
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+  border-right: 1px solid var(--separator);
+  border-bottom: 1px solid var(--separator);
+}
+.cal-cell {
+  min-height: 76px;
+  padding: 4px;
+  border-right: 1px solid var(--separator);
+  border-bottom: 1px solid var(--separator);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+.cal-cell.dim { opacity: 0.55; }
+.cal-cell.sel { background: var(--fill-hover); }
+.cal-cell-num { font-size: 0.6875rem; font-weight: 600; }
+.cal-cell-events { display: flex; flex-direction: column; gap: 2px; }
+.cal-ev-pill {
+  font-size: 0.6875rem;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  border-left: 3px solid var(--fill-selected);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-week-grid { display: grid; gap: 8px; flex: 1 1 auto; }
+.cal-day-col {
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 220px;
+}
+.cal-day-hdr { font-size: 0.75rem; font-weight: 600; }
+.cal-day-list { display: flex; flex-direction: column; gap: 4px; }
+.cal-year-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.cal-year-card {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--separator);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+}
+.cal-year-card span { font-size: 0.75rem; color: var(--text-secondary); }
+.cal-popover {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  width: 310px;
+  background: var(--bg-raised);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--shadow-sheet);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cal-f { display: flex; flex-direction: column; gap: 3px; font-size: 0.75rem; }
+.cal-f input {
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--separator);
+  background: var(--bg-content);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+}
+
+
+/* --- M4 AI Assistant Panel --- */
+.asst-panel {
+  width: 320px;
+  flex: none;
+  border-inline-start: 1px solid var(--separator);
+  background: var(--bg-sidebar);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  overflow-y: auto;
+}
+.asst-hdr { display: flex; justify-content: space-between; align-items: center; }
+.asst-title { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.asst-privacy {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-raised);
+  border: 1px solid var(--separator);
+  font-size: 0.75rem;
+}
+.asst-disabled { display: flex; flex-direction: column; gap: 6px; }
+.asst-badge-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.asst-badge {
+  font-size: 0.6875rem;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--fill-hover);
+  color: var(--text-secondary);
+}
+.asst-badge.remote { background: rgba(255, 159, 10, 0.18); color: #ff9f0a; }
+.asst-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.asst-body { display: flex; flex-direction: column; gap: 8px; }
+.asst-card {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-raised);
+  border: 1px solid var(--separator);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.75rem;
+}
+.asst-list { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.asst-bullet {
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+  text-align: left;
+  font-size: 0.75rem;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.asst-bullet:hover { text-decoration: underline; }
+.asst-sub { color: var(--text-secondary); font-size: 0.75rem; }
+.asst-pre {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.75rem;
+  background: var(--bg-content);
+  padding: 8px;
+  border-radius: 4px;
+  border: 1px solid var(--separator);
+}
+.s-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin: 6px 0;
+}
+.approval-card, .auto-card, .audit-row {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-raised);
+  border: 1px solid var(--separator);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.75rem;
+}
+.approval-card { border-color: rgba(255, 159, 10, 0.55); }
+.approval-hdr { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.approval-pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.6875rem;
+  background: var(--bg-content);
+  padding: 6px;
+  border-radius: 4px;
+  border: 1px solid var(--separator);
+  max-height: 160px;
+  overflow: auto;
+}
+.approval-warn { color: #ff9f0a; font-size: 0.75rem; }
+.approval-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.auto-tpl-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--separator);
+}
+.triage-badge {
+  font-size: 0.6875rem;
+  padding: 1px 6px;
+  border-radius: 10px;
+  text-transform: uppercase;
+  background: var(--fill-hover);
+}
+.triage-badge.urgent { background: rgba(255, 69, 58, 0.2); color: #ff453a; }
+.triage-badge.newsletter { background: rgba(10, 132, 255, 0.16); color: #0a84ff; }
+.slot-card {
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--bg-content);
+  border: 1px solid var(--separator);
+}
+.ob-swatches { display: flex; gap: 6px; align-items: center; }
+.ob-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.ob-swatch.active { border-color: var(--text-primary); }
+:root[data-density="compact"] .mrow { padding-block: 4px; font-size: 0.75rem; }
+:root[dir="rtl"] .shell { direction: rtl; }
+:root[dir="rtl"] .cal-grid-wrap { direction: ltr; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

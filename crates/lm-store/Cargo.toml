@@ -1,0 +1,33 @@
+[package]
+name = "lm-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# `bundled` compiles SQLite from source rather than linking the host's.
+#
+# 11 §2.1's exclude-list doctrine says a library is excluded from the bundle
+# only if it is coupled to the kernel, the graphics driver, or the session.
+# SQLite is none of those, and the store is the one component where a version
+# difference is not a rendering glitch but a corrupted database. It also makes
+# FTS5 a property of the build instead of a property of whichever distribution
+# the AppImage happens to land on — 06 §3.3 depends on FTS5 existing, and a
+# missing compile-time option would surface as a runtime error on one distro.
+rusqlite = { workspace = true }
+# `sync` only. 02 §4 puts ONE multi-threaded runtime in the application, and a
+# library that pulls in its own scheduler is how a project ends up with two.
+# The writer is a plain OS thread — SQLite writes block, and a blocking loop on
+# a dedicated thread is both simpler and more honest than occupying a runtime
+# worker for the life of the process.
+tokio = { workspace = true }
+# 02 §4's CancellationToken. See the workspace manifest for why it is the
+# ecosystem's type and why it costs no new crates.
+tokio-util = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+# The tests need a runtime to await the handle from; the library does not.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

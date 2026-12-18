@@ -1,0 +1,22 @@
+/target
+/dist
+node_modules/
+*.AppImage
+*.AppDir/
+packaging/ca-bundle.crt
+.DS_Store
+packaging/vendor/
+crates/lm-app/gen/schemas/
+
+# Vite output for the M0 frontend. The generated ts-rs bindings in
+# apps/ui-next/src/ipc/ are deliberately NOT ignored: they are the contract
+# between core and UI, and a diff on them is how a boundary change becomes
+# visible in review rather than at runtime.
+apps/ui-next/dist/
+*.tsbuildinfo
+packaging/vm/user-data
+packaging/vm/meta-data
+
+# Python bytecode from the recording rig
+__pycache__/
+*.pyc

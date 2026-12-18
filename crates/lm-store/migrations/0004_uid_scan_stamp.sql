@@ -1,0 +1,31 @@
+-- 0004 — when this mailbox was last swept for deletions.
+--
+-- Transcribed from docs/04-mail-engine.md §2.3, which specifies the fallback
+-- deletion check for servers without QRESYNC as `UID SEARCH ALL` diffed
+-- against the local UIDs, "rate-limited to once per 15 min per mailbox because
+-- it is expensive".
+--
+-- ⚠⚠ THE RATE LIMIT NEEDS SOMEWHERE TO REMEMBER, AND IT HAS TO BE HERE RATHER
+-- THAN IN THE ENGINE. The obvious cheaper choice — a HashMap on the sync
+-- engine — resets on every launch, so a user who restarts the app pays a full
+-- `UID SEARCH ALL` per watched mailbox each time. Worse, `driver::run_pass` is
+-- also driven by `--sync-once` and by the live harnesses, which have no engine
+-- at all and would therefore have no rate limit whatsoever. The state is per
+-- mailbox and it belongs beside `uid_validity`, `uid_next` and
+-- `highest_modseq`, which are already on this table for exactly this reason.
+--
+-- ⚠ NULL means "never scanned", which is due. That is deliberate and it is the
+-- direction that cannot lose mail: a scan that runs when it need not have
+-- costs one round trip, and a scan that does not run when it should leaves an
+-- expunged message on screen until the next one.
+--
+-- ⚠ Stamped ONLY when the scan produced a result the client believed — see
+-- `lm_imap::Session::vanished_by_scan`. A scan whose response failed the
+-- EXISTS guard must NOT set this, or a server answering badly would buy itself
+-- fifteen minutes of silence.
+--
+-- ⚠ ADDITIVE ONLY — one nullable column, no table rebuilt and nothing dropped,
+-- so 06 §4's backup rule for destructive migrations does not apply and 0002's
+-- non-empty guard is not needed. Stated so its absence is a conclusion rather
+-- than an omission, the same way 0003 states it.
+ALTER TABLE mailboxes ADD COLUMN last_uid_scan_at INTEGER;

@@ -1,0 +1,131 @@
+[package]
+name = "lm-app"
+description = "Lamb Mail application shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+# 06 §3's ordering columns and the three invariants ingest owns. Bringing this
+# in links ICU into the shipped binary for the first time — `lm-collate` had no
+# consumer until now — which is exactly why it is worth having in the packaged
+# self-test: the nine-image matrix is the only thing that can say whether the
+# bundled libicu resolves through the AppDir's $ORIGIN rpath on every
+# distribution.
+# Used directly for `icu_version()` (half the (locale, ICU version)
+# invalidation key, reported per image) and for the sort the webview compares
+# its own `Intl.Collator` against.
+lm-collate = { path = "../lm-collate" }
+lm-ingest = { path = "../lm-ingest" }
+# 04 §172's attachment-text extraction.
+lm-extract = { path = "../lm-extract" }
+# 06 §1's blob store. `--seed-from` needs it to put bodies on disk, and the
+# reading pane needs it to get them back — so this is the first dependency the
+# app takes because a USER-visible surface reads it, not because a gate does.
+lm-blob = { path = "../lm-blob" }
+# 10 §4 layers 2, 4, 5 and 6. ⚠ This is the first time the AppImage carries a
+# sanitiser — and with it ammonia's html5ever, so the shipped binary now
+# contains a SECOND hostile-input parser next to lm-mime's. Measured against
+# NFR-9 in the closing matrix rather than estimated here.
+lm-sanitize = { path = "../lm-sanitize" }
+lm-search = { path = "../lm-search" }
+# ⚠ TAKEN 2026-08-19 for `--seed-from`, which replays a recorded IMAP dialogue
+# into the store so the UI has real mail to render before a transport exists.
+# It brings `lm-imap` with it.
+#
+# ⚠⚠ This fires the condition `.devenv/viewport.env` set — and that condition
+# was WRONG, which is recorded there rather than quietly adjusted. Linking the
+# writer path does not give the app a network: `lm-imap` opens no socket, and
+# `--seed-from` reads a FILE. The real condition is "the app can open a
+# socket", not "the app links lm-sync".
+lm-sync = { path = "../lm-sync" }
+lm-imap = { path = "../lm-imap" }
+# ADR-0008. Its own crate because it decides which binary the user executes,
+# which is a boundary worth being able to read in one file.
+# ⚠ `--sync-once` builds 10 §5's egress allowlist from the configured accounts
+# and hands it to `lm_imap::connect`, which asks it BEFORE opening a socket.
+# The policy is constructed at the top level deliberately: `lm-sync` takes one
+# rather than making one, so permissiveness is decided in exactly one place.
+lm-policy = { path = "../lm-policy" }
+# ⚠ `rt` only, and for ONE thing: `spawn_blocking` in the account-setup command.
+# A #[tauri::command] runs on tokio, and setup does three things that must not
+# happen on a runtime worker — a blocking IMAP login, the keyring's own
+# `block_on`, and `Writer::write_blocking`, which panics inside a runtime BY
+# DESIGN. Tauri already brings tokio; this names the dependency the code uses
+# rather than relying on it arriving transitively.
+tokio = { workspace = true, features = ["rt", "time"] }
+# 04 §2.5's PrepareForSleep, over the SYSTEM bus (logind), where lm-secrets uses
+# the session bus. Same crate, already in the tree and already in the AppImage's
+# dependency set, so this adds no new system-library contract — the reason zbus
+# was chosen over libdbus-1 in the first place.
+zbus = { workspace = true }
+lm-relocate = { path = "../lm-relocate" }
+lm-secrets = { path = "../lm-secrets" }
+# ⚠ 10 §2.3's flow and its refresh. It brings `lm-policy`'s reqwest with it,
+# which is why the AppImage grows the day anything here actually CALLS it —
+# `lto` + `strip` delete the whole subtree until then.
+lm-oauth = { path = "../lm-oauth" }
+lm-store = { path = "../lm-store" }
+# ⚠⚠ ADDED 2026-09-04, and it is the first dependent `lm-smtp` has ever had.
+# Slice 1 built the SMTP wire and slice 2a built the operation queue, and
+# NOTHING linked either: `grep -E '^\s*lm-smtp\s*=' crates/*/Cargo.toml`
+# returned nothing at all. The Submit dispatcher in `src/submit.rs` is the
+# edge that joins the two islands, and `lm-app` is the only crate that may
+# hold it — `lm-sync` deliberately does not depend on `lm-smtp` (the engine
+# owns the IMAP pool and a Submit never takes a lease from it).
+lm-smtp = { path = "../lm-smtp" }
+# ⚠ Named directly rather than reached through `lm-imap`'s re-exports. The
+# Submit dispatcher classifies `lm_tls::ConnectError` variant by variant, and
+# a total match on a type borrowed through another crate's re-export is a
+# match that silently stops being total when that re-export changes.
+lm-tls = { path = "../lm-tls" }
+# ⚠ PROMOTED FROM [dev-dependencies] 2026-09-05. It was test-only while this
+# crate only ever PARSED mail; `compose.rs` is the first code that builds a
+# message, and `lm_mime::encode_word` is what keeps a Subject from carrying a
+# CRLF into the header block.
+lm-mime = { path = "../lm-mime" }
+lm-ical = { path = "../lm-ical" }
+lm-caldav = { path = "../lm-caldav" }
+lm-carddav = { path = "../lm-carddav" }
+lm-llm = { path = "../lm-llm" }
+lm-mcp = { path = "../lm-mcp" }
+lm-automation = { path = "../lm-automation" }
+jiff = { workspace = true }
+tauri = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The list query (src/list.rs) is SQL against the store's own connection.
+# ⚠ Not a new dependency in any meaningful sense: `lm_store::Store::conn()`
+# already returns a `&rusqlite::Connection` and this crate already uses it for
+# the ingest health gate, so rusqlite was in this crate's API surface before it
+# was in its manifest. Adds no crate to Cargo.lock.
+rusqlite = { workspace = true }
+# 02 §4: "every long-running operation takes a CancellationToken". The list
+# query is the first caller that needs one. Already in Cargo.lock via lm-store;
+# adds no crate.
+tokio-util = { workspace = true }
+ts-rs = { workspace = true }
+
+[[bin]]
+name = "lm-mail"
+path = "src/main.rs"
+
+[dev-dependencies]
+# ⚠ `lm-mime` moved to [dependencies] on 2026-09-05 — see the note there. The
+# body tests that needed it still work; a real dependency is available to tests.
+# The list query is tested against a REAL store — the real migrations and the
+# real pragma set. A hand-rolled fixture schema would be a second copy of 06 §3
+# that drifts from the migration it is supposed to be testing.
+tempfile = "3"
+# ⚠ TEST-ONLY, and it buys two things a comment cannot. The live rig has to
+# build a `CertificateDer` for the harness CA, exactly as `lm-smtp`'s example
+# does; and `decide_connect`'s `ConnectError::Tls` arm needs a `rustls::Error`
+# to construct, which is why that row was previously "covered by inspection".
+# ❗ A dev-dependency, so the shipped binary still does not link rustls
+# directly — see the `lm-tls` entry above for why it names the crate at all.
+rustls = { workspace = true }

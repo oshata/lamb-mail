@@ -1,0 +1,91 @@
+#!/bin/sh
+# Lm-mail AppImage entry point.
+#
+# The WEBKIT_EXEC_PATH export is load-bearing: WebKitGTK spawns helper
+# processes (WebKitWebProcess, WebKitNetworkProcess) by absolute path, and
+# without this it looks in the system prefix and fails to start the webview.
+# This is the single most common way WebKitGTK AppImages break.
+set -e
+
+HERE="$(dirname "$(readlink -f "$0")")"
+
+# NO LD_LIBRARY_PATH. Every bundled object carries an $ORIGIN-relative rpath
+# (build-appimage.sh), so our binaries find our libraries without it.
+#
+# This is deliberate and load-bearing. LD_LIBRARY_PATH is inherited by every
+# child process, including ones we do not own: with our lib dir on it, the
+# host's xdg-dbus-proxy loaded our older glib and died on a missing symbol, and
+# the same mechanism let the bundle reach into the host's Mesa (spike Finding
+# 10). An rpath says "these libraries are mine"; LD_LIBRARY_PATH says "these
+# libraries are everyone's".
+
+# WebKitGTK 2.50 ignores WEBKIT_EXEC_PATH entirely — the helper-process
+# directory is compiled into the library as an absolute path. build-appimage.sh
+# rewrites that string to the RELATIVE path 'usr/libexec/webkit2gtk-4.1', so the
+# working directory must be the AppDir when WebKit spawns its helpers.
+#
+# ⚠ SINCE 2026-08-18 THIS IS THE FALLBACK PATH, NOT THE ONLY PATH. ADR-0008 is
+# implemented: the binary below relocates the closure to an absolute path under
+# $XDG_CACHE_HOME and re-execs itself out of it, and the sandbox comes up where
+# the host permits it. It has to re-exec because libwebkit2gtk is NEEDED by the
+# binary and is therefore mapped before main() — see ADR-0008 M9.
+#
+# So the no-chdir rule is now CONDITIONAL: it is still load-bearing whenever the
+# relocation degrades (a noexec cache, a full disk, an over-long $HOME), and the
+# app reports which of the two states it is in. Keep this chdir.
+cd "$HERE" || exit 1
+
+# Kept for older WebKitGTK builds that do honour it; harmless on 2.50.
+export WEBKIT_EXEC_PATH="$HERE/usr/libexec/webkit2gtk-4.1"
+export GIO_MODULE_DIR="$HERE/usr/lib/gio/modules"
+export GDK_PIXBUF_MODULEDIR="$HERE/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"
+export GDK_PIXBUF_MODULE_FILE="$HERE/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+
+# Marks the run as AppImage-hosted so the self-test can report it.
+export LM_MAIL_APPIMAGE=1
+export LM_MAIL_RESOURCE_DIR="$HERE/usr/share/lm-mail"
+
+# ⚠ SUPERSEDED 2026-08-18 — kept because the reasoning is still what makes the
+# relocation necessary, and because "we tried this and it failed HERE" is the
+# most useful thing this comment ever said.
+#
+# The WebKit sandbox (docs/10-security-privacy.md §4 layer 3) is now enabled by
+# the application, not here, and only where a capability probe says it can come
+# up. Setting WEBKIT_FORCE_SANDBOX=1 in this script would still be wrong: it
+# would apply to the un-relocated fallback path too, where it does not turn on
+# security — it makes the app fail to start, for exactly the reason below.
+#
+# The original note follows.
+#
+# The WebKit sandbox is NOT enabled, and cannot be while the helper-process
+# relocation below is how we ship.
+#
+# Enabling it was attempted and got within one exec of working — see
+# docs/spike/real-desktop.md §4. bwrap launches, xdg-dbus-proxy launches, and
+# then bwrap fails to exec the web process:
+#
+#   bwrap: execvp usr/libexec/webkit2gtk-4.1/WebKitWebProcess: No such file
+#
+# bwrap execs it inside the fresh mount namespace it has just built, which does
+# not contain the AppImage's mountpoint. No working directory can make a
+# RELATIVE path resolve there.
+#
+# An absolute path resolves, and the whole problem goes away with it: copying
+# the AppDir to ~/.cache and re-patching to an absolute libexec path runs the
+# app at 32/32 with the sandbox ACTIVE (user/mnt/pid/net isolated) and needs no
+# chdir at all. Both of Finding 3's constraints share one root — the relative
+# path — so they lift together. See docs/spike/real-desktop.md §4 for the two
+# constraints that approach carries (a 40-byte path limit, and a libexec depth
+# that must be preserved or the helpers' rpath misses and the window silently
+# comes up blank).
+#
+# Setting WEBKIT_FORCE_SANDBOX=1 here does not "turn on security"; it makes the
+# app fail to start.
+
+# NOTE: we deliberately do NOT set WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS or
+# WEBKIT_DISABLE_COMPOSITING_MODE. Several AppImage packaging guides recommend
+# both as blanket workarounds; doing so removes a real security boundary for
+# hostile HTML mail. Rendering problems get fixed, not suppressed.
+
+exec "$HERE/usr/bin/lm-mail" "$@"

@@ -1,0 +1,24 @@
+[package]
+name = "lm-blob"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# 06 §1: "Blobs are content-addressed by BLAKE3 of the decoded bytes." The
+# algorithm is named by the spec, so this is not a choice being made here.
+#
+# `default-features = false, features = ["std"]` drops `rayon`, which the
+# default set pulls in for multi-threaded hashing of large inputs. 02 §4 puts
+# ONE multi-threaded runtime in the application; a second thread pool that
+# exists only to hash a 300 KB attachment is the same mistake as a second
+# executor, and the crate's own SIMD path already covers the sizes we hash.
+blake3 = { workspace = true }
+# The refcount is a SQL question — 06 §1 defines it as row counts in the store —
+# so the sweep needs a connection. It never writes: see `sweep`.
+rusqlite = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

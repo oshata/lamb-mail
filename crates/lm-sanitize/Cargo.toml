@@ -1,0 +1,27 @@
+[package]
+name = "lm-sanitize"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# 10 §4 layer 2 names this crate. It is an html5ever-backed tree sanitiser, so
+# it sees the same DOM WebKit will build rather than a regex's idea of one —
+# which is the entire reason a sanitiser is a parser and not a filter.
+#
+# ⚠ cargo-deny was run BEFORE this landed, not after: `advisories ok, bans ok,
+# licenses ok, sources ok`, ten new crates, no copyleft. That ordering is what
+# confirmed `url`'s IDNA chain in 2026-08-12 and it is the ordering HANDOFF
+# asks for.
+ammonia = { workspace = true }
+# Layer 6's homograph check. Already in the tree for lm-policy's allowlist, so
+# the punycode form the reading pane shows and the punycode form the egress
+# policy compares are produced by the SAME implementation — two IDNA
+# implementations would be two answers to "what host is this", and the first
+# divergence is a link that displays as one host and opens another.
+url = { workspace = true }
+idna = { workspace = true }
+
+[dev-dependencies]

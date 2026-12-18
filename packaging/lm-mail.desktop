@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Lamb Mail
+GenericName=Mail and Calendar
+Comment=Mail and calendar client for Linux with local and API LLM automation
+Exec=lm-mail %U
+Icon=lm-mail
+Terminal=false
+Categories=Network;Email;Calendar;
+MimeType=x-scheme-handler/mailto;x-scheme-handler/webcal;message/rfc822;text/calendar;text/vcard;
+StartupWMClass=lm-mail
+StartupNotify=true
+Keywords=email;mail;calendar;imap;caldav;lamb;
+Actions=Compose;NewEvent;
+
+[Desktop Action Compose]
+Name=New Message
+Exec=lm-mail --compose
+
+[Desktop Action NewEvent]
+Name=New Event
+Exec=lm-mail --new-event

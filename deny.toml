@@ -1,0 +1,67 @@
+# Dependency policy. See docs/10-security-privacy.md §8.
+[graph]
+targets = [{ triple = "x86_64-unknown-linux-gnu" }, { triple = "aarch64-unknown-linux-gnu" }]
+
+[licenses]
+# Project license is Apache-2.0 (docs/adr/0009-license-apache-2.md); keep all
+# dependencies restricted to Apache-2.0-compatible permissive and file-copyleft licenses.
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause",
+         "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "CC0-1.0", "MPL-2.0"]
+confidence-threshold = 0.93
+# Our own workspace crates carry `license.workspace = true` (Apache-2.0) and `publish = false`.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+# No OpenSSL anywhere: rustls throughout (docs/10-security-privacy.md §3).
+deny = [
+  { name = "openssl" },
+  { name = "openssl-sys" },
+  { name = "native-tls" },
+
+  # 10 §5, FR-10.7: `lm-policy` owns the ONLY HTTP client in the workspace,
+  # which is what makes `local-only` egress enforceable rather than
+  # aspirational. `wrappers` is the enforcement: reqwest may exist in the tree
+  # only because lm-policy depends on it, so a crate that wants to make its own
+  # outbound request has to add a dependency that fails this check.
+  #
+  # Everything else here has no wrapper at all — there is no second HTTP client
+  # in this project, and a crate reaching for one is the thing to catch.
+  #
+  # This is live BEFORE any network code exists, which is the useful ordering:
+  # verified against the real tree on 2026-08-12, which contained no HTTP client
+  # of any kind. The invariant is in place before there is anything to violate.
+  #
+  # Until that dependency exists, cargo-deny emits
+  # `warning[unused-wrapper]: wrapper for banned crate was not encountered`.
+  # That warning is CORRECT and is left in place deliberately: it is the check
+  # reporting that nothing in the tree makes HTTP requests yet. It disappears
+  # by itself the moment lm-policy takes the dependency. Do not silence it by
+  # dropping the wrapper — that would turn the rule into a flat ban and the
+  # first legitimate use would look like a violation.
+  { name = "reqwest", wrappers = ["lm-policy"] },
+  { name = "ureq" },
+  { name = "curl" },
+  { name = "curl-sys" },
+  { name = "isahc" },
+  { name = "attohttpc" },
+  { name = "surf" },
+]
+
+[advisories]
+yanked = "deny"
+# `vulnerability` is left at its default (deny): a real CVE anywhere in the tree
+# must fail the build, and that is the check this file exists for.
+#
+# `unmaintained` is scoped to crates we depend on *directly*, because those are
+# the only ones we can act on. Tauri 2 on Linux pulls in 14 crates that RustSec
+# flags as unmaintained and every one of them reports "No safe upgrade is
+# available": the eight gtk-rs GTK3 binding crates (RUSTSEC-2024-0411/0412/0413/
+# 0415/0416/0418/0419/0420, superseded only when Tauri moves to GTK4),
+# proc-macro-error (RUSTSEC-2024-0370), and five unic-* crates reached through
+# urlpattern in tauri-utils (RUSTSEC-2025-0075/0080/0081/0098/0100). None is a
+# vulnerability. Gating CI on them would mean a permanently red pipeline that we
+# cannot turn green, which trains us to ignore it — the failure mode this policy
+# is meant to prevent. They are tracked in docs/10-security-privacy.md §8
+# instead, and revisited whenever the Tauri dependency is bumped.
+unmaintained = "workspace"

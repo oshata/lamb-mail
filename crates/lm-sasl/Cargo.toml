@@ -1,0 +1,19 @@
+[package]
+name = "lm-sasl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# ⚠⚠ EXTRACTED FROM `lm-imap` ON 2026-09-03, for the same reason `lm-tls` was on
+# the same day: `lm-smtp` needs it, and the alternative was either a second
+# hand-rolled base64 encoder in the tree or an SMTP crate depending on the IMAP
+# crate. Two implementations of an encoder with one set of tests is the worse of
+# those, by some distance.
+#
+# ⚠ NO DEPENDENCIES AT ALL, and that is inherited rather than achieved: the
+# module's own header says the base64 encoder lives here rather than as a
+# dependency because "11 §2.1's system-library contract makes every added crate
+# a cost". Extracting it changes nothing about that argument.
+[dependencies]

@@ -1,0 +1,39 @@
+[package]
+name = "lm-oauth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# 10 §2.3's authorization-code flow with PKCE.
+#
+# ⚠⚠ WHY THIS IS ITS OWN CRATE. The flow needs the HTTP client (`lm-policy`)
+# AND the credential record (`lm-secrets`), and 02 §83 makes both of those
+# bottom-level crates that "depend on nothing but lm-core". Putting the flow in
+# either would create the sideways edge that rule exists to prevent; putting it
+# in `lm-sync` would give 02 §3's scheduler a second responsibility. So it sits
+# above both, and SMTP and CalDAV can reach it later without either of them
+# depending on the scheduler.
+# ⚠ 02's crate list did not name this crate. It is amended rather than quietly
+# extended — see that section.
+[dependencies]
+# ⚠⚠ The HTTP client comes from here and NOWHERE else. `deny.toml` makes that a
+# check rather than a convention: reqwest may exist in the tree only because
+# `lm-policy` depends on it.
+lm-policy = { path = "../lm-policy" }
+# The token bundle this flow produces, and the `Secret` that keeps it out of
+# `Debug`, `Display` and `Serialize`.
+lm-secrets = { path = "../lm-secrets" }
+# ⚠ Both are ALREADY in the lock (via rustls and Tauri), so naming them here
+# costs **zero** new packages — measured, not assumed.
+# `getrandom` is the OS CSPRNG directly, which is what `state` and the PKCE
+# verifier need; a seeded userspace RNG is not an acceptable source for either.
+getrandom = "0.2"
+sha2 = "0.10"
+serde = { workspace = true }
+# ⚠ A token endpoint answers in JSON, including its ERRORS: a 4xx body carries
+# `invalid_grant` for a revoked refresh token, which is the difference between
+# "re-consent" and "retry later". Reading the status alone loses it.
+serde_json = { workspace = true }
+url = { workspace = true }

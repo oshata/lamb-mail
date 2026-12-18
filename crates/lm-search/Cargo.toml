@@ -1,0 +1,26 @@
+[package]
+name = "lm-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# ⚠⚠ `rusqlite` IS HERE FOR THE COMPILER, NOT THE GRAMMAR. `parse` remains a
+# pure function over a string and its tests need nothing; `compile` produces SQL
+# and parameters, which is what needs the types.
+#
+# ⚠ It adds an EDGE, not a package: `lm-store` already depends on the same
+# workspace `rusqlite`, so `Cargo.lock`'s package count does not move.
+#
+# ❗ **What this crate deliberately does NOT depend on is `lm-sync`.** `is:unread`
+# compiles to `(flags & 1) = 0`, and those bit positions live in
+# `lm_sync::flags`. Importing them would create an lm-search → lm-sync edge for
+# six integers, and HANDOFF records that sharing this bitfield through a
+# `pub fn` was **rejected on architectural grounds** once already: the rule is
+# *"guarded by perturbation, not by construction"*. This is the fifth home for
+# that knowledge — after `idx_msg_unread`, `lm_ingest::thread_messages`,
+# `lm_sync::reconcile::recount_threads` and `lm_store::retention` — and it comes
+# with its own control, exactly as that entry says a fifth home must.
+[dependencies]
+rusqlite = { workspace = true }

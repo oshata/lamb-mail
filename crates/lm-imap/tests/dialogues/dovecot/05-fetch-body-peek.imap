@@ -1,0 +1,62 @@
+# lm-mail IMAP dialogue capture -- 12 3.1
+# scenario: 05-fetch-body-peek
+# server:   2.4.4 (8b687aa65c)
+# recorded: 2026-08-19
+# content:  synthetic throughout; no real mail, no real account.
+# BYTE-EXACT AS RECORDED. Not reproducible: UIDVALIDITY, session ids
+# and the timings in OK responses are server-chosen and move each run.
+# Format: every physical line of the stream carries a 3-byte direction
+# prefix. Strip 3 bytes from each line and concatenate to get the
+# original stream back; the recorder asserts that round trip.
+S: * OK [CAPABILITY IMAP4rev1 IMAP4rev2 LOGIN-REFERRALS ID ENABLE IDLE SASL-IR LITERAL+ STARTTLS AUTH=PLAIN] Dovecot ready.
+C: a1 LOGIN test testpass
+S: a1 OK [CAPABILITY IMAP4rev1 IMAP4rev2 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE REPLACE SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW SPECIAL-USE STATUS=SIZE SAVEDATE COMPRESS=DEFLATE INPROGRESS NOTIFY LITERAL+ UTF8=ACCEPT FILTER=SIEVE] Logged in
+C: a2 SELECT "INBOX"
+S: * FLAGS (\Answered \Flagged \Deleted \Seen \Draft)
+S: * OK [PERMANENTFLAGS (\Answered \Flagged \Deleted \Seen \Draft \*)] Flags permitted.
+S: * 5 EXISTS
+S: * 0 RECENT
+S: * OK [UNSEEN 2] First unseen.
+S: * OK [UIDVALIDITY 1787163497] UIDs valid
+S: * OK [UIDNEXT 6] Predicted next UID
+S: * OK [HIGHESTMODSEQ 8] Highest
+S: a2 OK [READ-WRITE] Select completed (0.001 + 0.000 secs).
+C: a3 UID FETCH 1 (BODY.PEEK[TEXT])
+S: * 1 FETCH (UID 1 BODY[TEXT] {43}
+S: The figures are attached to the next one.
+S: )
+S: a3 OK Fetch completed (0.001 + 0.000 secs).
+C: a4 UID FETCH 2 (BODY.PEEK[1] BODY.PEEK[2])
+S: * 2 FETCH (UID 2 BODY[1] {29}
+S: Thanks =E2=80=94 looks right. BODY[2] {34}
+S: <p>Thanks &mdash; looks right.</p>)
+S: a4 OK Fetch completed (0.001 + 0.000 secs).
+C: a5 UID FETCH 3 (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)])
+S: * 3 FETCH (UID 3 BODY[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)] {127}
+S: From: Carol Nwosu <carol@example.com>
+S: Subject: =?UTF-8?Q?Rechnung_f=C3=BCr_Gr=C3=BC=C3=9Fe?=
+S: Message-ID: <c3@example.com>
+S: 
+S: )
+S: a5 OK Fetch completed (0.001 + 0.000 secs).
+C: a6 UID FETCH 4 (BODY.PEEK[])
+S: * 4 FETCH (UID 4 BODY[] {321}
+S: From: =?UTF-8?B?w5hpdmluZCBTw7hyZW5zZW4=?= <oivind@example.com>
+S: To: Test User <test@example.test>
+S: Subject: Grus og grønt
+S: Date: Tue, 04 Aug 2026 11:45:00 +0000
+S: Message-ID: <d4@example.com>
+S: MIME-Version: 1.0
+S: Content-Type: text/plain; charset=utf-8
+S: Content-Transfer-Encoding: 8bit
+S: 
+S: Smørrebrød, Grüße, æøå.
+S: )
+S: a6 OK Fetch completed (0.001 + 0.000 secs).
+C: a7 UID FETCH 1 (BODY.PEEK[TEXT]<0.12>)
+S: * 1 FETCH (UID 1 BODY[TEXT]<0> {12}
+S: The figures )
+S: a7 OK Fetch completed (0.001 + 0.000 secs).
+C: a8 LOGOUT
+S: * BYE Logging out
+S: a8 OK Logout completed (0.001 + 0.000 secs).

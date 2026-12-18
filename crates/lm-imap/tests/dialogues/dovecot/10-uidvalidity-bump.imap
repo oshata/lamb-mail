@@ -1,0 +1,55 @@
+# lm-mail IMAP dialogue capture -- 12 3.1
+# scenario: 10-uidvalidity-bump
+# server:   2.4.4 (8b687aa65c)
+# recorded: 2026-08-19
+# content:  synthetic throughout; no real mail, no real account.
+# BYTE-EXACT AS RECORDED. Not reproducible: UIDVALIDITY, session ids
+# and the timings in OK responses are server-chosen and move each run.
+# Format: every physical line of the stream carries a 3-byte direction
+# prefix. Strip 3 bytes from each line and concatenate to get the
+# original stream back; the recorder asserts that round trip.
+S: * OK [CAPABILITY IMAP4rev1 IMAP4rev2 LOGIN-REFERRALS ID ENABLE IDLE SASL-IR LITERAL+ STARTTLS AUTH=PLAIN] Dovecot ready.
+C: a1 LOGIN test testpass
+S: a1 OK [CAPABILITY IMAP4rev1 IMAP4rev2 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE REPLACE SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW SPECIAL-USE STATUS=SIZE SAVEDATE COMPRESS=DEFLATE INPROGRESS NOTIFY LITERAL+ UTF8=ACCEPT FILTER=SIEVE] Logged in
+C: a2 CREATE "Ephemeral"
+S: a2 OK Create completed (0.004 + 0.000 + 0.003 secs).
+C: a3 SELECT "Ephemeral"
+S: * FLAGS (\Answered \Flagged \Deleted \Seen \Draft)
+S: * OK [PERMANENTFLAGS (\Answered \Flagged \Deleted \Seen \Draft \*)] Flags permitted.
+S: * 0 EXISTS
+S: * 0 RECENT
+S: * OK [UIDVALIDITY 1787163504] UIDs valid
+S: * OK [UIDNEXT 1] Predicted next UID
+S: a3 OK [READ-WRITE] Select completed (0.002 + 0.000 + 0.001 secs).
+C: a4 APPEND "Ephemeral" {278}
+S: + OK
+C: From: Alex Rivera <alex@example.com>
+C: To: Test User <test@example.test>
+C: Subject: Quarterly figures
+C: Date: Mon, 03 Aug 2026 09:14:00 +0000
+C: Message-ID: <a1@example.com>
+C: MIME-Version: 1.0
+C: Content-Type: text/plain; charset=us-ascii
+C: 
+C: The figures are attached to the next one.
+C: 
+S: * 1 EXISTS
+S: * 1 RECENT
+S: a4 OK [APPENDUID 1787163504 1] Append completed (0.003 + 0.001 + 0.002 secs).
+C: a5 CLOSE
+S: a5 OK Close completed (0.001 + 0.000 secs).
+C: a6 DELETE "Ephemeral"
+S: a6 OK Delete completed (0.006 + 0.000 + 0.005 secs).
+C: a7 CREATE "Ephemeral"
+S: a7 OK Create completed (0.003 + 0.000 + 0.002 secs).
+C: a8 SELECT "Ephemeral"
+S: * FLAGS (\Answered \Flagged \Deleted \Seen \Draft)
+S: * OK [PERMANENTFLAGS (\Answered \Flagged \Deleted \Seen \Draft \*)] Flags permitted.
+S: * 0 EXISTS
+S: * 0 RECENT
+S: * OK [UIDVALIDITY 1787163505] UIDs valid
+S: * OK [UIDNEXT 1] Predicted next UID
+S: a8 OK [READ-WRITE] Select completed (0.002 + 0.000 + 0.001 secs).
+C: a9 LOGOUT
+S: * BYE Logging out
+S: a9 OK Logout completed (0.001 + 0.000 secs).

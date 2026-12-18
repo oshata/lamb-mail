@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "window-controls",
+  "description": "The four window operations the app-drawn title bar needs, and nothing else. Tauri decorations are off (docs/03-ui-spec.md §3.1) so the app draws its own drag region and traffic lights; without these grants the window cannot be moved, minimised, maximised or closed with the mouse. Deliberately does NOT include core:default — this app grants capabilities one at a time (docs/10-security-privacy.md §8). ⚠⚠ `compose` ADDED 2026-08-19. It was missing, and the consequences were invisible to every check: §7's compose window runs `decorations: false` like the main one and already carried a `data-tauri-drag-region` bar — which DID NOTHING, because start-dragging was not granted to that label. The window could not be moved, and once window controls were added they would have been inert too. A DOM check would have found the drag region present and reported it working. ⚠⚠ `core:event:allow-listen`/`allow-unlisten` ADDED 2026-08-21, and this is the SAME FAILURE A SECOND TIME. Tauri v2 denies any command not granted here, and `listen` is a command. `App.tsx` has subscribed to `lm://link-clicked` since 10 §4 layer 6 landed and that subscription HAS NEVER WORKED — the promise rejected, the code wrote `void ev.listen(...).then(...)` with no `.catch()`, and an unhandled rejection in a webview is invisible to `tsc`, to 792 tests and to a 74/74 matrix. It was found only when 02 §5's `sync:progress` was driven on the rig and the dot would not move while a pass was provably in flight. Grant the command, and ALWAYS `.catch()` a `listen`.",
+  "windows": [
+    "main",
+    "compose"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
+}

@@ -1,0 +1,41 @@
+# lm-mail IMAP dialogue capture -- 12 3.1
+# scenario: 04-fetch-envelope-bodystructure
+# server:   2.4.4 (8b687aa65c)
+# recorded: 2026-08-19
+# content:  synthetic throughout; no real mail, no real account.
+# BYTE-EXACT AS RECORDED. Not reproducible: UIDVALIDITY, session ids
+# and the timings in OK responses are server-chosen and move each run.
+# Format: every physical line of the stream carries a 3-byte direction
+# prefix. Strip 3 bytes from each line and concatenate to get the
+# original stream back; the recorder asserts that round trip.
+S: * OK [CAPABILITY IMAP4rev1 IMAP4rev2 LOGIN-REFERRALS ID ENABLE IDLE SASL-IR LITERAL+ STARTTLS AUTH=PLAIN] Dovecot ready.
+C: a1 LOGIN test testpass
+S: a1 OK [CAPABILITY IMAP4rev1 IMAP4rev2 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE REPLACE SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW SPECIAL-USE STATUS=SIZE SAVEDATE COMPRESS=DEFLATE INPROGRESS NOTIFY LITERAL+ UTF8=ACCEPT FILTER=SIEVE] Logged in
+C: a2 ENABLE QRESYNC
+S: * ENABLED QRESYNC
+S: a2 OK Enabled (0.001 + 0.000 secs).
+C: a3 SELECT "INBOX"
+S: * FLAGS (\Answered \Flagged \Deleted \Seen \Draft)
+S: * OK [PERMANENTFLAGS (\Answered \Flagged \Deleted \Seen \Draft \*)] Flags permitted.
+S: * 5 EXISTS
+S: * 0 RECENT
+S: * OK [UNSEEN 2] First unseen.
+S: * OK [UIDVALIDITY 1787163497] UIDs valid
+S: * OK [UIDNEXT 6] Predicted next UID
+S: * OK [HIGHESTMODSEQ 8] Highest
+S: a3 OK [READ-WRITE] Select completed (0.001 + 0.000 secs).
+C: a4 UID FETCH 1:* (UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE)
+S: * 1 FETCH (UID 1 FLAGS (\Seen) INTERNALDATE "19-Aug-2026 18:18:14 +0000" RFC822.SIZE 278 ENVELOPE ("Mon, 03 Aug 2026 09:14:00 +0000" "Quarterly figures" (("Alex Rivera" NIL "alex" "example.com")) (("Alex Rivera" NIL "alex" "example.com")) (("Alex Rivera" NIL "alex" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL NIL "<a1@example.com>") BODYSTRUCTURE ("text" "plain" ("charset" "us-ascii") NIL NIL "7bit" 43 1 NIL NIL NIL NIL))
+S: * 2 FETCH (UID 2 FLAGS () INTERNALDATE "19-Aug-2026 18:18:14 +0000" RFC822.SIZE 590 ENVELOPE ("Mon, 03 Aug 2026 10:02:00 +0000" "Re: Quarterly figures" (("Bea Lindqvist" NIL "bea" "example.com")) (("Bea Lindqvist" NIL "bea" "example.com")) (("Bea Lindqvist" NIL "bea" "example.com")) (("Test User" NIL "test" "example.test")) (("Alex Rivera" NIL "alex" "example.com")) NIL "<a1@example.com>" "<b2@example.com>") BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "quoted-printable" 29 0 NIL NIL NIL NIL)("text" "html" ("charset" "utf-8") NIL NIL "7bit" 34 0 NIL NIL NIL NIL) "alternative" ("boundary" "bnd-alt-1") NIL NIL NIL))
+S: * 3 FETCH (UID 3 FLAGS () INTERNALDATE "19-Aug-2026 18:18:14 +0000" RFC822.SIZE 555 ENVELOPE ("Tue, 04 Aug 2026 08:30:00 +0000" "=?UTF-8?Q?Rechnung_f=C3=BCr_Gr=C3=BC=C3=9Fe?=" (("Carol Nwosu" NIL "carol" "example.com")) (("Carol Nwosu" NIL "carol" "example.com")) (("Carol Nwosu" NIL "carol" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL NIL "<c3@example.com>") BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 13 0 NIL NIL NIL NIL)("application" "pdf" ("name" "invoice.pdf") NIL NIL "base64" 36 NIL ("attachment" ("filename" "invoice.pdf")) NIL NIL) "mixed" ("boundary" "bnd-mix-1") NIL NIL NIL))
+S: * 4 FETCH (UID 4 FLAGS () INTERNALDATE "19-Aug-2026 18:18:14 +0000" RFC822.SIZE 321 ENVELOPE ("Tue, 04 Aug 2026 11:45:00 +0000" {14}
+S: Grus og grønt (("=?UTF-8?B?w5hpdmluZCBTw7hyZW5zZW4=?=" NIL "oivind" "example.com")) (("=?UTF-8?B?w5hpdmluZCBTw7hyZW5zZW4=?=" NIL "oivind" "example.com")) (("=?UTF-8?B?w5hpdmluZCBTw7hyZW5zZW4=?=" NIL "oivind" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL NIL "<d4@example.com>") BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "8bit" 32 1 NIL NIL NIL NIL))
+S: * 5 FETCH (UID 5 FLAGS () INTERNALDATE "19-Aug-2026 18:18:14 +0000" RFC822.SIZE 228 ENVELOPE ("Wed, 05 Aug 2026 02:00:00 +0000" "Nightly job finished" ((NIL NIL "ops" "example.com")) ((NIL NIL "ops" "example.com")) ((NIL NIL "ops" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL NIL "<e5@example.com>") BODYSTRUCTURE ("text" "plain" ("charset" "us-ascii") NIL NIL "7bit" 5 1 NIL NIL NIL NIL))
+S: a4 OK Fetch completed (0.001 + 0.000 secs).
+C: a5 UID FETCH 1:2 (UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE)
+S: * 1 FETCH (UID 1 FLAGS (\Seen) INTERNALDATE "19-Aug-2026 18:18:14 +0000" RFC822.SIZE 278 ENVELOPE ("Mon, 03 Aug 2026 09:14:00 +0000" "Quarterly figures" (("Alex Rivera" NIL "alex" "example.com")) (("Alex Rivera" NIL "alex" "example.com")) (("Alex Rivera" NIL "alex" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL NIL "<a1@example.com>") BODYSTRUCTURE ("text" "plain" ("charset" "us-ascii") NIL NIL "7bit" 43 1 NIL NIL NIL NIL))
+S: * 2 FETCH (UID 2 FLAGS () INTERNALDATE "19-Aug-2026 18:18:14 +0000" RFC822.SIZE 590 ENVELOPE ("Mon, 03 Aug 2026 10:02:00 +0000" "Re: Quarterly figures" (("Bea Lindqvist" NIL "bea" "example.com")) (("Bea Lindqvist" NIL "bea" "example.com")) (("Bea Lindqvist" NIL "bea" "example.com")) (("Test User" NIL "test" "example.test")) (("Alex Rivera" NIL "alex" "example.com")) NIL "<a1@example.com>" "<b2@example.com>") BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "quoted-printable" 29 0 NIL NIL NIL NIL)("text" "html" ("charset" "utf-8") NIL NIL "7bit" 34 0 NIL NIL NIL NIL) "alternative" ("boundary" "bnd-alt-1") NIL NIL NIL))
+S: a5 OK Fetch completed (0.001 + 0.000 secs).
+C: a6 LOGOUT
+S: * BYE Logging out
+S: a6 OK Logout completed (0.001 + 0.000 secs).

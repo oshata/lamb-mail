@@ -1,0 +1,138 @@
+# lm-mail IMAP dialogue capture -- 12 3.1
+# scenario: live sync session, driven by lm-imap's OWN sync engine
+# server:   Dovecot (see packaging/imap-live.sh)
+# content:  synthetic throughout; no real mail, no real account.
+# BOTH SIDES ARE REAL: the server bytes are what Dovecot answered,
+# the client bytes are what the sync engine actually sent and a live
+# server accepted. Replaying this asserts the CLIENT side too -- but
+# that half is a golden file, not a validation. What validates the
+# commands is packaging/imap-live.sh; this is the regression test
+# that stops them changing unnoticed between live runs.
+# NOT REPRODUCIBLE: UIDVALIDITY, session ids and the timings in OK
+# responses are server-chosen and move every run.
+S: * OK [CAPABILITY IMAP4rev1 IMAP4rev2 LOGIN-REFERRALS ID ENABLE IDLE SASL-IR LITERAL+ STARTTLS AUTH=PLAIN] Dovecot ready.
+C: a0001 LOGIN "test" "testpass"
+S: a0001 OK [CAPABILITY IMAP4rev1 IMAP4rev2 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE REPLACE SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW SPECIAL-USE STATUS=SIZE SAVEDATE COMPRESS=DEFLATE INPROGRESS NOTIFY LITERAL+ UTF8=ACCEPT FILTER=SIEVE] Logged in
+C: a0002 ENABLE QRESYNC
+S: * ENABLED QRESYNC
+S: a0002 OK Enabled (0.001 + 0.041 + 0.040 secs).
+C: a0003 SELECT "INBOX"
+S: * FLAGS (\Answered \Flagged \Deleted \Seen \Draft)
+S: * OK [PERMANENTFLAGS (\Answered \Flagged \Deleted \Seen \Draft \*)] Flags permitted.
+S: * 4 EXISTS
+S: * 4 RECENT
+S: * OK [UNSEEN 1] First unseen.
+S: * OK [UIDVALIDITY 1788207704] UIDs valid
+S: * OK [UIDNEXT 5] Predicted next UID
+S: * OK [HIGHESTMODSEQ 6] Highest
+S: a0003 OK [READ-WRITE] Select completed (0.002 + 0.041 + 0.041 secs).
+C: a0004 UID SEARCH RETURN (ALL) ALL
+S: * ESEARCH (TAG "a0004") UID ALL 1:4
+S: a0004 OK Search completed (0.001 + 0.041 secs).
+C: a0005 UID FETCH 1:4 (UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE)
+S: * 1 FETCH (UID 1 FLAGS (\Recent) INTERNALDATE "31-Aug-2026 20:21:44 +0000" RFC822.SIZE 283 ENVELOPE ("Mon, 03 Aug 2026 09:14:00 +0000" "Quarterly figures" (("Alex Rivera" NIL "alex" "example.com")) (("Alex Rivera" NIL "alex" "example.com")) (("Alex Rivera" NIL "alex" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL NIL "<live-a1@example.com>") BODYSTRUCTURE ("text" "plain" ("charset" "us-ascii") NIL NIL "7bit" 43 1 NIL NIL NIL NIL))
+S: * 2 FETCH (UID 2 FLAGS (\Recent) INTERNALDATE "31-Aug-2026 20:21:44 +0000" RFC822.SIZE 466 ENVELOPE ("Mon, 03 Aug 2026 10:02:00 +0000" "Re: Quarterly figures" (("Bea Lindqvist" NIL "bea" "example.com")) (("Bea Lindqvist" NIL "bea" "example.com")) (("Bea Lindqvist" NIL "bea" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL "<live-a1@example.com>" "<live-b2@example.com>") BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 7 0 NIL NIL NIL NIL)("text" "html" ("charset" "utf-8") NIL NIL "7bit" 14 0 NIL NIL NIL NIL) "alternative" ("boundary" "bnd-1") NIL NIL NIL))
+S: * 3 FETCH (UID 3 FLAGS (\Recent) INTERNALDATE "31-Aug-2026 20:21:44 +0000" RFC822.SIZE 544 ENVELOPE ("Tue, 04 Aug 2026 08:30:00 +0000" "=?UTF-8?Q?Rechnung_f=C3=BCr_Gr=C3=BC=C3=9Fe?=" (("Carol Nwosu" NIL "carol" "example.com")) (("Carol Nwosu" NIL "carol" "example.com")) (("Carol Nwosu" NIL "carol" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL NIL "<live-c3@example.com>") BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 13 0 NIL NIL NIL NIL)("application" "pdf" ("name" "invoice.pdf") NIL NIL "base64" 36 NIL ("attachment" ("filename" "invoice.pdf")) NIL NIL) "mixed" ("boundary" "bnd-2") NIL NIL NIL))
+S: * 4 FETCH (UID 4 FLAGS (\Recent) INTERNALDATE "31-Aug-2026 20:21:45 +0000" RFC822.SIZE 1741 ENVELOPE ("Tue, 04 Aug 2026 11:15:00 +0000" "Newsletter with pictures" (("Dov Peled" NIL "dov" "example.com")) (("Dov Peled" NIL "dov" "example.com")) (("Dov Peled" NIL "dov" "example.com")) (("Test User" NIL "test" "example.test")) NIL NIL NIL "<live-d4@example.com>") BODYSTRUCTURE (("text" "html" ("charset" "utf-8") NIL NIL "7bit" 275 3 NIL NIL NIL NIL)("image" "png" NIL "<logo-d4@example.com>" NIL "base64" 996 NIL ("inline" NIL) NIL NIL) "related" ("boundary" "bnd-3" "type" "text/html") NIL NIL NIL))
+S: a0005 OK Fetch completed (0.001 + 0.041 secs).
+C: a0006 UID FETCH 1 (BODY.PEEK[])
+S: * 1 FETCH (UID 1 BODY[] {283}
+S: From: Alex Rivera <alex@example.com>
+S: To: Test User <test@example.test>
+S: Subject: Quarterly figures
+S: Date: Mon, 03 Aug 2026 09:14:00 +0000
+S: Message-ID: <live-a1@example.com>
+S: MIME-Version: 1.0
+S: Content-Type: text/plain; charset=us-ascii
+S: 
+S: The figures are attached to the next one.
+S: )
+S: a0006 OK Fetch completed (0.001 + 0.041 secs).
+C: a0007 UID FETCH 2 (BODY.PEEK[])
+S: * 2 FETCH (UID 2 BODY[] {466}
+S: From: Bea Lindqvist <bea@example.com>
+S: To: Test User <test@example.test>
+S: Subject: Re: Quarterly figures
+S: Date: Mon, 03 Aug 2026 10:02:00 +0000
+S: Message-ID: <live-b2@example.com>
+S: In-Reply-To: <live-a1@example.com>
+S: References: <live-a1@example.com>
+S: MIME-Version: 1.0
+S: Content-Type: multipart/alternative; boundary="bnd-1"
+S: 
+S: --bnd-1
+S: Content-Type: text/plain; charset=utf-8
+S: 
+S: Thanks.
+S: --bnd-1
+S: Content-Type: text/html; charset=utf-8
+S: 
+S: <p>Thanks.</p>
+S: --bnd-1--
+S: )
+S: a0007 OK Fetch completed (0.001 + 0.041 secs).
+C: a0008 UID FETCH 3 (BODY.PEEK[])
+S: * 3 FETCH (UID 3 BODY[] {544}
+S: From: Carol Nwosu <carol@example.com>
+S: To: Test User <test@example.test>
+S: Subject: =?UTF-8?Q?Rechnung_f=C3=BCr_Gr=C3=BC=C3=9Fe?=
+S: Date: Tue, 04 Aug 2026 08:30:00 +0000
+S: Message-ID: <live-c3@example.com>
+S: MIME-Version: 1.0
+S: Content-Type: multipart/mixed; boundary="bnd-2"
+S: 
+S: --bnd-2
+S: Content-Type: text/plain; charset=utf-8
+S: 
+S: See attached.
+S: --bnd-2
+S: Content-Type: application/pdf; name="invoice.pdf"
+S: Content-Disposition: attachment; filename="invoice.pdf"
+S: Content-Transfer-Encoding: base64
+S: 
+S: JVBERi0xLjQKJSBub3QgYSByZWFsIHBkZgo=
+S: --bnd-2--
+S: )
+S: a0008 OK Fetch completed (0.001 + 0.041 secs).
+C: a0009 UID FETCH 4 (BODY.PEEK[])
+S: * 4 FETCH (UID 4 BODY[] {1741}
+S: From: Dov Peled <dov@example.com>
+S: To: Test User <test@example.test>
+S: Subject: Newsletter with pictures
+S: Date: Tue, 04 Aug 2026 11:15:00 +0000
+S: Message-ID: <live-d4@example.com>
+S: MIME-Version: 1.0
+S: Content-Type: multipart/related; boundary="bnd-3"; type="text/html"
+S: 
+S: --bnd-3
+S: Content-Type: text/html; charset=utf-8
+S: 
+S: <p>Inline logo below, and a tracking pixel that must never load.</p>
+S: <p><img src="cid:logo-d4@example.com" alt="logo" width="102"></p>
+S: <p><img src="https://tracker.invalid/pixel.gif" width="1" height="1"></p>
+S: <p><a href="https://example.com/newsletter">Read online</a></p>
+S: --bnd-3
+S: Content-Type: image/png
+S: Content-ID: <logo-d4@example.com>
+S: Content-Disposition: inline
+S: Content-Transfer-Encoding: base64
+S: 
+S: iVBORw0KGgoAAAANSUhEUgAAAGYAAAA2EAIAAADqo6eBAAAAIGNIUk0AAHomAACAhAAA+gAAAIDo
+S: AAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRP///////wlY99wAAAAHdElNRQfqCBQDGyV0dLjJ
+S: AAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTA4LTIwVDAzOjI3OjM3KzAwOjAw76JGKwAAACV0RVh0
+S: ZGF0ZTptb2RpZnkAMjAyNi0wOC0yMFQwMzoyNzozNyswMDowMJ7//pcAAAAodEVYdGRhdGU6dGlt
+S: ZXN0YW1wADIwMjYtMDgtMjBUMDM6Mjc6MzcrMDA6MDDJ6t9IAAABt0lEQVR42u3dsUoDURCF4Ykm
+S: CCnEgGAlbCEiihDbvIU+0fYWtha2FrYWgpWFYCUYsLWwtU4IJODG9oSs3ODcYYn8X3e22uIwO3cT
+S: klZRFMVgYECYjaZvAP8fJUO49vKl4bAsJ5Ombwzrqt8vy25Xr9SUbD6rRvPzpm8Va+1RQ13JppQM
+S: TsmSzaqRUTJ47GlgkiHCiwZ2MkRIlmzK4xJOBxqYZIjwrqF+ko0pGVySJeN0Ca8zDZwukV/LPjWy
+S: kyG/bbvSyCRDfiuUbPbNTgaPo8XIJEOEGw3sZIiwSsl4XCIfHpeIcKeBxyUiJEvGB+Tw2tLAJEOE
+S: Bw3sZIiQLBmnS3jtamCSIcKzhvpJNp5fNH2XWGvJknG6hFehgdMlIrxpYCdDhGTJOF3C61QDkwwR
+S: PjSwkyG/tl0uxiWcLuHUs4Xf7mSSIb+efWn85Tv+lAx/1rETu9YLLP7IrWOWLhmvMJAVkwwRbjWw
+S: +CNCqmQVrzDgcWhmm3qBSYYI9xr4fTJESJaM0yW8djRwukSEJw3sZIiQLBmnS3jta2CSIcKrBnYy
+S: REiWjNMlvI41tPh7aETjn3sRjpIh3A9adgiQotS0ngAAAABJRU5ErkJggg==
+S: --bnd-3--
+S: )
+S: a0009 OK Fetch completed (0.001 + 0.041 secs).
+C: a0010 LOGOUT
+S: * BYE Logging out
+S: a0010 OK Logout completed (0.001 + 0.041 + 0.040 secs).

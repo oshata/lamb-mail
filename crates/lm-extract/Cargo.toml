@@ -1,0 +1,51 @@
+[package]
+name = "lm-extract"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# 04 §172's attachment-text extraction: PDF, DOCX, ODT, TXT and HTML.
+#
+# ⚠⚠ EVERY BYTE THIS CRATE PARSES IS ATTACKER-SUPPLIED. 10 §11's T1 row is
+# exactly this input — "sends arbitrary MIME, HTML, CSS, attachments" — and its
+# mitigation is "hardened parsers". So `#![forbid(unsafe_code)]` per 10 §177,
+# and every entry point is bounded in both input and output.
+#
+# ⚠ cargo-deny COULD NOT BE RUN HERE, and saying so is the point. 10 §182 pins
+# it to a release tarball and this machine has no copy; CI is out of minutes
+# until 2026-09-01. What was done instead, against deny.toml's own allowlist:
+# `cargo metadata` over the full closure of these three dependencies.
+#   * 27 crates genuinely new to the workspace (65 of the 92 pulled were
+#     already here).
+#   * every licence in the MIT/Apache-2.0 family; no copyleft.
+#   * NO `-sys` crates, i.e. no native C compiled into the bundle. The default
+#     feature set DID pull `zstd-sys`, `libbz2-rs-sys` and `zlib-rs`, which is
+#     why `zip` is taken with default features off below.
+# ❗ That is a weaker check than cargo-deny: it does NOT cover the advisories
+# database. Re-run `cargo deny check` against this crate when CI returns.
+
+[dependencies]
+# PDF. ⚠ Chosen over lopdf-direct because `pdf-extract` contains NO `unsafe` of
+# its own (measured: 0 occurrences; lopdf 1, postscript 3). The aes/cbc/cipher
+# crates in its closure are encrypted-PDF support and are inherent to the
+# format, not an optional extra we could decline.
+pdf-extract = { workspace = true }
+# DOCX and ODT are both ZIP-of-XML.
+#
+# ⚠⚠ DEFAULT FEATURES OFF, AND THIS IS A SECURITY DECISION RATHER THAN A SIZE
+# ONE. Office formats only ever use `store` and `deflate`; the default set adds
+# aes, bzip2, zstd, lzma, ppmd and deflate64 — six more decompressors, several
+# binding native C, all reachable from a hostile archive. A format we never
+# need to read is an attack surface we never need to own.
+zip = { workspace = true }
+quick-xml = { workspace = true }
+# HTML. ⚠ The SAME html5ever-backed sanitiser 10 §4 layer 2 already uses, not a
+# second idea of what a tag is. `lm-sanitize`'s own manifest makes this argument
+# for `url`/`idna`: two parsers are two answers, and the first divergence is the
+# interesting one. Stripping markup with a regex would be "a regex's idea of a
+# DOM", which is the thing that comment exists to refuse.
+ammonia = { workspace = true }
+
+[dev-dependencies]

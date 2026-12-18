@@ -1,0 +1,12 @@
+[package]
+name = "lm-thread"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No dependencies. This is a graph algorithm over data somebody else parsed and
+# somebody else will store — it has no I/O and needs none, which is the whole
+# reason it is a crate rather than a module inside `lm-ingest`.
+[dependencies]
