@@ -30,7 +30,10 @@ export type Command =
   | "reply"
   | "replyAll"
   | "forward"
-  | "send";
+  | "send"
+  | "modeMail"
+  | "modeCalendar"
+  | "modeContacts";
 
 export interface Shortcut {
   readonly command: Command;
@@ -112,6 +115,12 @@ export function matchShortcut(
     // ⚠ Both cases, because a shifted `s` arrives as `"S"`. Matching only the
     // lowercase form is a shortcut that never fires, and `matchShortcut` is
     // pure precisely so the self-test can assert this rather than assume it.
+    case "1":
+      return e.shiftKey ? null : "modeMail";
+    case "2":
+      return e.shiftKey ? null : "modeCalendar";
+    case "3":
+      return e.shiftKey ? null : "modeContacts";
     case "s":
     case "S":
       return e.shiftKey ? "saveSearch" : null;

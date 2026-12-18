@@ -663,4 +663,33 @@ export const INTERACTION_CASES: readonly Case[] = [
       } finally { await c.setMenubar(before); }
     },
   },
+  {
+    name: "calendar mode switches from toolbar and spans full viewport width",
+    required: true,
+    run: async () => {
+      const segs = () => qa(".mode-switch .mode-seg");
+      const mailBtn = segs().find((el) => el.textContent?.includes("Mail"));
+      const calBtn = segs().find((el) => el.textContent?.includes("Calendar"));
+      const contactsBtn = segs().find((el) => el.textContent?.includes("Contacts"));
+      if (!mailBtn || !calBtn || !contactsBtn) return false;
+      try {
+        click(calBtn);
+        if (!(await until(() => !!q(".cal-shell")))) return false;
+        const panes = q(".panes")?.getBoundingClientRect();
+        const shell = q(".cal-shell")?.getBoundingClientRect();
+        const main = q(".cal-main")?.getBoundingClientRect();
+        if (!panes || !shell || !main) return false;
+        const fullWidth = Math.abs(shell.width - panes.width) < 2 && main.width > 300 && shell.height > 200;
+
+        click(contactsBtn);
+        const contactsActive = await until(
+          () => !!qa(".cal-rail .cal-tab.active").find((t) => t.textContent?.includes("Contacts")),
+        );
+        return fullWidth && contactsActive;
+      } finally {
+        click(mailBtn);
+        await until(() => !q(".cal-shell") && !!q(".sidebar"));
+      }
+    },
+  },
 ];

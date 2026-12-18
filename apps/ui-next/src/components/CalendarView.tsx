@@ -95,13 +95,20 @@ function formatTimeShort(unixSecs: number): string {
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-export function CalendarView() {
+export function CalendarView({
+  initialRailTab = "calendars",
+}: {
+  readonly initialRailTab?: "calendars" | "contacts";
+} = {}) {
   const [span, setSpan] = useState<ViewSpan>("month");
   const [anchor, setAnchor] = useState<Date>(() => startOfDay(new Date()));
   const [calendars, setCalendars] = useState<readonly CalendarInfo[]>([]);
   const [occurrences, setOccurrences] = useState<readonly EventOccurrence[]>([]);
   const [contacts, setContacts] = useState<readonly ContactInfo[]>([]);
-  const [railTab, setRailTab] = useState<"calendars" | "contacts">("calendars");
+  const [railTab, setRailTab] = useState<"calendars" | "contacts">(initialRailTab);
+  useEffect(() => {
+    setRailTab(initialRailTab);
+  }, [initialRailTab]);
   const [nlText, setNlText] = useState("");
   const [nlPreview, setNlPreview] = useState<ParsedEventPreview | null>(null);
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
@@ -359,8 +366,8 @@ export function CalendarView() {
                     key={i}
                     type="button"
                     className={`cal-mini-day${sameDay(d, anchor) ? " sel" : ""}${
-                      d.getMonth() !== anchor.getMonth() ? " dim" : ""
-                    }`}
+                      sameDay(d, new Date()) ? " today" : ""
+                    }${d.getMonth() !== anchor.getMonth() ? " dim" : ""}`}
                     onClick={() => setAnchor(d)}
                   >
                     {d.getDate()}
@@ -534,7 +541,7 @@ export function CalendarView() {
                 {v[0]?.toUpperCase() + v.slice(1)}
               </button>
             ))}
-            <button type="button" className="btn" onClick={() => openNewEvent()}>
+            <button type="button" className="btn primary" onClick={() => openNewEvent()}>
               + New Event
             </button>
           </div>
@@ -603,6 +610,8 @@ export function CalendarView() {
                 <div
                   key={idx}
                   className={`cal-cell${sameDay(d, anchor) ? " sel" : ""}${
+                    sameDay(d, new Date()) ? " today" : ""
+                  }${d.getDay() === 0 || d.getDay() === 6 ? " weekend" : ""}${
                     d.getMonth() !== anchor.getMonth() ? " dim" : ""
                   }`}
                   onClick={() => openNewEvent(d)}

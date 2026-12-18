@@ -42,7 +42,7 @@ import type { SmartMailbox } from "./ipc/SmartMailbox";
 async function fetchSuggestions(prefix: string): Promise<SearchSuggestionGroup[]> {
   return (await callHost<SearchSuggestionGroup[]>("search_suggestions", { prefix })) ?? [];
 }
-import { buildMenus, type MenuState, type Theme } from "./lib/menus";
+import { buildMenus, type AppMode, type MenuState, type Theme } from "./lib/menus";
 import { buttonLayout, modifierDefault, selftestRequested, windowCommand } from "./lib/host";
 import { matchShortcut } from "./lib/shortcuts";
 import { runSelfTest, reportSelfTest } from "./selftest/run";
@@ -140,56 +140,56 @@ export function App() {
   // sets `source` itself, before it touches anything. Two effects racing to
   // answer the same question would leave the suite inspecting whichever list
   // happened to render first.
-  useEffect(() => {
-    void (async () => {
-      if (await selftestRequested()) return;
-      const st = await loadAccountStatus();
-      if (st) setStatuses(st);
-      const ob = await loadOutbox();
-      if (ob) setFailedOutbox(ob.filter((o) => o.state === "Failed"));
-      // 03 §9 point 5's saved searches, for §215's own sidebar section.
-      const sm = await loadSmartMailboxes();
-      if (sm) setSmart(sm);
-      const mbs = await loadMailboxes();
-      if (mbs && mbs.length > 0) {
-        setBoxes(
-          mbs.map((m) => ({
-            id: Number(m.id),
-            name: m.name,
-            role: m.role,
-            unread: Number(m.unread),
-            accountName: m.accountName,
-          })),
-        );
-        // ⚠ Open on the INBOX if there is one, rather than on whatever sorted
-        // first. 04 §2.2's `role` is the server's own SPECIAL-USE answer.
-        const inbox = mbs.find((m) => m.role === "inbox") ?? mbs[0]!;
-        setMailbox({ id: Number(inbox.id), label: inbox.name });
-      } else if (mbs) {
-        setBoxes([]);
-      }
-      // ⚠ Timed on the document's own clock so NFR-1's interval can be split.
-      // The core cannot see this: it hands the webview a request and gets one
-      // back, with JS load, parse, mount and render invisible in between.
-      const t0 = performance.now();
-      const page = await loadMessages(
-        mbs && mbs.length > 0
-          ? Number((mbs.find((m) => m.role === "inbox") ?? mbs[0]!).id)
-          : 1,
-        "dateReceived",
-        0,
-        200,
+  const reloadStore = useCallback(async (isInitial = false) => {
+    if (isInitial && (await selftestRequested())) return;
+    const st = await loadAccountStatus();
+    if (st) setStatuses(st);
+    const ob = await loadOutbox();
+    if (ob) setFailedOutbox(ob.filter((o) => o.state === "Failed"));
+    // 03 §9 point 5's saved searches, for §215's own sidebar section.
+    const sm = await loadSmartMailboxes();
+    if (sm) setSmart(sm);
+    const mbs = await loadMailboxes();
+    if (mbs && mbs.length > 0) {
+      setBoxes(
+        mbs.map((m) => ({
+          id: Number(m.id),
+          name: m.name,
+          role: m.role,
+          unread: Number(m.unread),
+          accountName: m.accountName,
+        })),
       );
-      const queryMs = performance.now() - t0;
-      if (!page) {
-        // No Tauri: the browser preview has no store to read, so the fixture
-        // is what there is to show. Not a fallback for a FAILED read — see
-        // `Loaded.error` for that.
-        setSource("fixture");
-        return;
-      }
-      setLoaded(page);
-      setSource("store");
+      // ⚠ Open on the INBOX if there is one, rather than on whatever sorted
+      // first. 04 §2.2's `role` is the server's own SPECIAL-USE answer.
+      const inbox = mbs.find((m) => m.role === "inbox") ?? mbs[0]!;
+      setMailbox({ id: Number(inbox.id), label: inbox.name });
+    } else if (mbs) {
+      setBoxes([]);
+    }
+    // ⚠ Timed on the document's own clock so NFR-1's interval can be split.
+    // The core cannot see this: it hands the webview a request and gets one
+    // back, with JS load, parse, mount and render invisible in between.
+    const t0 = performance.now();
+    const page = await loadMessages(
+      mbs && mbs.length > 0
+        ? Number((mbs.find((m) => m.role === "inbox") ?? mbs[0]!).id)
+        : 1,
+      "dateReceived",
+      0,
+      200,
+    );
+    const queryMs = performance.now() - t0;
+    if (!page) {
+      // No Tauri: the browser preview has no store to read, so the fixture
+      // is what there is to show. Not a fallback for a FAILED read — see
+      // `Loaded.error` for that.
+      setSource("fixture");
+      return;
+    }
+    setLoaded(page);
+    setSource("store");
+    if (isInitial) {
       // ⚠⚠ NFR-1'S STOPWATCH IS STOPPED HERE, and this is the only place that
       // can stop it. "Cold start to interactive" is not process start, not the
       // window appearing, and not the first paint of the shell — it is the
@@ -199,8 +199,12 @@ export function App() {
       // reported by nothing — not by tsc, not by a test, not by the matrix —
       // and that is exactly how `lm://link-clicked` sat dead for weeks.
       void reportReady(page.messages.length, performance.now(), queryMs);
-    })();
+    }
   }, []);
+
+  useEffect(() => {
+    void reloadStore(true);
+  }, [reloadStore]);
 
   // The other half of the `LM_MAIL_THEME` fix — see main.tsx. ⚠ It applies any
   // mode requested before mount AND replaces the stub, so a request arriving
@@ -264,7 +268,7 @@ export function App() {
   // look exactly like one that is working.
   const [body, setBody] = useState<MessageBody | null | undefined>(undefined);
   const [imip, setImip] = useState<ImipInvite | null>(null);
-  const [mode, setMode] = useState<"mail" | "calendar">("mail");
+  const [mode, setMode] = useState<AppMode>("mail");
   const [assistantOpen, setAssistantOpen] = useState(false);
 
   const selectedId = useMemo(() => {
@@ -1059,9 +1063,10 @@ export function App() {
   }, []);
 
   const menuState: MenuState = {
-    layout, sidebar, menubar, addresses, theme, sort, grouped, modifier, sortbar,
+    mode, layout, sidebar, menubar, addresses, theme, sort, grouped, modifier, sortbar,
   };
   const menus = buildMenus(menuState, {
+    setMode,
     setLayout,
     setSidebar,
     setMenubar,
@@ -1071,6 +1076,10 @@ export function App() {
     setSort,
     setGrouped,
     openSettings: () => setSettingsOpen(true),
+    openOnboarding: () => {
+      setSkipped(false);
+      setShowOnboarding(true);
+    },
     openCompose: () => openCompose(),
     windowCommand: onWindowAction,
     ...(source === "store" && selectedId !== undefined
@@ -1127,6 +1136,9 @@ export function App() {
       else if (cmd === "reply") onReplySelected();
       else if (cmd === "replyAll") onReplyAllSelected();
       else if (cmd === "forward") onForwardSelected();
+      else if (cmd === "modeMail") setMode("mail");
+      else if (cmd === "modeCalendar") setMode("calendar");
+      else if (cmd === "modeContacts") setMode("contacts");
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -1159,6 +1171,7 @@ export function App() {
   // — rendering onboarding during the gap would flash it at every launch.
   const [setup, setSetup] = useState<SetupState | undefined>();
   const [skipped, setSkipped] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const refreshSetup = useCallback(() => {
     void callHost<SetupState>("setup_state").then((s) => {
       // ⚠ Absent host (a plain browser tab during development) is NOT "no
@@ -1207,6 +1220,7 @@ export function App() {
     <div
       className="shell"
       data-layout={layout}
+      data-mode={mode}
       data-sidebar={sidebar ? "on" : "off"}
     >
       <div className="backdrop" />
@@ -1220,15 +1234,20 @@ export function App() {
           behind the UI; the app is usable while it fills in", which only means
           anything if the UI is there to run behind. Every mail client on this
           desktop puts setup in a sheet over its main window. */}
-      {setup?.needsOnboarding && !skipped && (
+      {(showOnboarding || (setup?.needsOnboarding && !skipped)) && (
         <Onboarding
           theme={theme}
           setTheme={setTheme}
           onDone={() => {
             setSkipped(true);
+            setShowOnboarding(false);
             refreshSetup();
+            void reloadStore(false);
           }}
-          onSkip={() => setSkipped(true)}
+          onSkip={() => {
+            setSkipped(true);
+            setShowOnboarding(false);
+          }}
         />
       )}
 
@@ -1248,62 +1267,84 @@ export function App() {
              onClick={() => setSidebar((s) => !s)}>
           <Icon name="sidebar" />
         </div>
-        <div className="tb accent" role="button" tabIndex={0} aria-label="New Message"
-             onClick={() => openCompose()}
-             onKeyDown={(e) => {
-               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCompose(); }
-             }}>
-          <Icon name="compose" />
+        <div className="mode-switch" role="tablist" aria-label="Workspace">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "mail"}
+            className={`mode-seg${mode === "mail" ? " active" : ""}`}
+            onClick={() => setMode("mail")}
+          >
+            <Icon name="envelope" size={14} />
+            <span>Mail</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "calendar"}
+            className={`mode-seg${mode === "calendar" ? " active" : ""}`}
+            onClick={() => setMode("calendar")}
+          >
+            <Icon name="calendar" size={14} />
+            <span>Calendar</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "contacts"}
+            className={`mode-seg${mode === "contacts" ? " active" : ""}`}
+            onClick={() => setMode("contacts")}
+          >
+            <Icon name="contacts" size={14} />
+            <span>Contacts</span>
+          </button>
         </div>
-        <div className="tb" role="button" tabIndex={0} aria-label="Reply"
-             onClick={onReplySelected}
-             onKeyDown={(e) => {
-               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onReplySelected(); }
-             }}>
-          <Icon name="reply" />
-        </div>
-        <div className="tb" role="button" tabIndex={0} aria-label="Forward"
-             onClick={onForwardSelected}
-             onKeyDown={(e) => {
-               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onForwardSelected(); }
-             }}>
-          <Icon name="forward" />
-        </div>
-        <div className="tb" role="button" tabIndex={0} aria-label="Archive"
-             onClick={onArchiveSelected}
-             onKeyDown={(e) => {
-               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onArchiveSelected(); }
-             }}>
-          <Icon name="archive" />
-        </div>
-        <div className="tb" role="button" tabIndex={0} aria-label="Delete"
-             onClick={onDeleteSelected}
-             onKeyDown={(e) => {
-               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onDeleteSelected(); }
-             }}>
-          <Icon name="trash" />
-        </div>
-        <SearchField
-          query={query}
-          onChange={setQuery}
-          {...(boxes ? { scope, onScope: setScope, suggest: fetchSuggestions } : {})}
-        />
-        <div
-          className={`tb${mode === "calendar" ? " accent" : ""}`}
-          role="button"
-          tabIndex={0}
-          aria-label="Calendar"
-          aria-pressed={mode === "calendar"}
-          onClick={() => setMode((m) => (m === "mail" ? "calendar" : "mail"))}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              setMode((m) => (m === "mail" ? "calendar" : "mail"));
-            }
-          }}
-        >
-          <Icon name="calendar" />
-        </div>
+        {mode === "mail" ? (
+          <>
+            <div className="tb accent" role="button" tabIndex={0} aria-label="New Message"
+                 onClick={() => openCompose()}
+                 onKeyDown={(e) => {
+                   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCompose(); }
+                 }}>
+              <Icon name="compose" />
+            </div>
+            <div className="tb" role="button" tabIndex={0} aria-label="Reply"
+                 onClick={onReplySelected}
+                 onKeyDown={(e) => {
+                   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onReplySelected(); }
+                 }}>
+              <Icon name="reply" />
+            </div>
+            <div className="tb" role="button" tabIndex={0} aria-label="Forward"
+                 onClick={onForwardSelected}
+                 onKeyDown={(e) => {
+                   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onForwardSelected(); }
+                 }}>
+              <Icon name="forward" />
+            </div>
+            <div className="tb" role="button" tabIndex={0} aria-label="Archive"
+                 onClick={onArchiveSelected}
+                 onKeyDown={(e) => {
+                   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onArchiveSelected(); }
+                 }}>
+              <Icon name="archive" />
+            </div>
+            <div className="tb" role="button" tabIndex={0} aria-label="Delete"
+                 onClick={onDeleteSelected}
+                 onKeyDown={(e) => {
+                   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onDeleteSelected(); }
+                 }}>
+              <Icon name="trash" />
+            </div>
+            <SearchField
+              query={query}
+              onChange={setQuery}
+              {...(boxes ? { scope, onScope: setScope, suggest: fetchSuggestions } : {})}
+            />
+          </>
+        ) : (
+          <div className="toolbar-spacer" />
+        )}
         <div
           className={`tb${assistantOpen ? " accent" : ""}`}
           role="button"
@@ -1335,11 +1376,15 @@ export function App() {
       </div>
 
       <div className="panes">
-        {mode === "calendar" ? (
-          <CalendarView />
+        {mode !== "mail" ? (
+          <CalendarView initialRailTab={mode === "contacts" ? "contacts" : "calendars"} />
         ) : (
           <>
         <Sidebar
+          onAddAccount={() => {
+            setSkipped(false);
+            setShowOnboarding(true);
+          }}
           // ⚠⚠ THE MAILBOX ROW DOES NOT CLAIM SELECTION WHILE THE LIST IS
           // SHOWING SOMETHING ELSE. `selected` keys off the mailbox NAME and
           // `mailbox` keeps its last value through both a search and an open
@@ -1644,19 +1689,8 @@ export function App() {
           // than from "we just pressed the button". `AccountError`'s
           // re-consent takes the same care for the same reason.
           onAccountsChanged={() => {
-            void (async () => {
-              const st = await loadAccountStatus();
-              if (st) setStatuses(st);
-      const ob = await loadOutbox();
-      if (ob) setFailedOutbox(ob.filter((o) => o.state === "Failed"));
-              // ⚠ And the derived first-run answer, because removing the last
-              // account is supposed to bring onboarding back. Without this the
-              // shell would sit on a store with no accounts and no way in.
-              // ⚠ `refreshSetup`, not a second fetch beside it — the "absent
-              // host is not no-accounts" rule lives in there and a copy here
-              // would be free to disagree with it.
-              refreshSetup();
-            })();
+            refreshSetup();
+            void reloadStore(false);
           }}
           onReconsent={(a: AccountStatus) => {
             setReconsentResult(undefined);

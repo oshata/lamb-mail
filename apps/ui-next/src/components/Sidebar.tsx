@@ -163,6 +163,7 @@ interface Props {
   /** Which smart mailbox is open, by id — `selected` keys off NAME and two
    *  saved searches may share a name with a real mailbox. */
   readonly selectedSmart?: number;
+  readonly onAddAccount?: () => void;
 }
 
 const ROLE_ICON: Record<string, string> = {
@@ -339,7 +340,17 @@ export function Sidebar(p: Props) {
       // about a store that did have one.
       return (
         <aside className="sidebar">
-          <div className="sec">No accounts</div>
+          <div className="sidebar-empty">
+            <div className="sec">No accounts</div>
+            <p className="sidebar-empty-copy">
+              Connect an email account to start reading messages.
+            </p>
+            {p.onAddAccount && (
+              <button type="button" className="btn primary" onClick={p.onAddAccount}>
+                Add Mail Account…
+              </button>
+            )}
+          </div>
         </aside>
       );
     }

@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.1.2" date="2026-12-17">
+      <description>
+        <p>Fix full-width Calendar and Contacts layout inside the main pane grid, add prominent Mail / Calendar / Contacts switcher tabs and View menu shortcuts, refresh mail folders after onboarding, and add an empty-account prompt to the sidebar.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-17">
       <description>
         <p>Configure outgoing SMTP submission automatically for iCloud (@icloud.com, @me.com, @mac.com),

@@ -1,6 +1,7 @@
 import type { LayoutMode, SortKey } from "./types";
 
 export type Theme = "light" | "dark" | "oled";
+export type AppMode = "mail" | "calendar" | "contacts";
 
 export type MenuItem =
   | {
@@ -21,6 +22,7 @@ export interface Menu {
 }
 
 export interface MenuState {
+  readonly mode: AppMode;
   readonly layout: LayoutMode;
   readonly sidebar: boolean;
   readonly menubar: boolean;
@@ -33,6 +35,7 @@ export interface MenuState {
 }
 
 export interface MenuActions {
+  readonly setMode: (m: AppMode) => void;
   readonly setLayout: (m: LayoutMode) => void;
   readonly setSidebar: (on: boolean) => void;
   readonly setMenubar: (on: boolean) => void;
@@ -42,6 +45,7 @@ export interface MenuActions {
   readonly setSort: (k: SortKey) => void;
   readonly setGrouped: (on: boolean) => void;
   readonly openSettings: () => void;
+  readonly openOnboarding: () => void;
   readonly openCompose: () => void;
   readonly windowCommand: (a: "minimise" | "maximise" | "close") => void;
   readonly archiveSelected?: () => void;
@@ -77,8 +81,8 @@ export const modLabel = (m: "ctrl" | "super"): string => (m === "ctrl" ? "Ctrl" 
  */
 export function buildMenus(s: MenuState, a: MenuActions): Menu[] {
   const mod = modLabel(s.modifier);
-  const soon = "not implemented yet — this is the M0 shell";
-  const needsMail = "needs the mail backend (M1)";
+  const soon = "not implemented yet";
+  const needsSync = "use automatic background sync or Settings → Accounts";
 
   return [
     {
@@ -100,6 +104,7 @@ export function buildMenus(s: MenuState, a: MenuActions): Menu[] {
       title: "File",
       items: [
         { kind: "item", label: "New Message", accel: `${mod}+N`, run: a.openCompose },
+        { kind: "item", label: "Add Account…", run: a.openOnboarding },
         { kind: "separator" },
         {
           kind: "item",
@@ -123,6 +128,28 @@ export function buildMenus(s: MenuState, a: MenuActions): Menu[] {
     {
       title: "View",
       items: [
+        {
+          kind: "item",
+          label: "Mail",
+          accel: `${mod}+1`,
+          checked: s.mode === "mail",
+          run: () => a.setMode("mail"),
+        },
+        {
+          kind: "item",
+          label: "Calendar",
+          accel: `${mod}+2`,
+          checked: s.mode === "calendar",
+          run: () => a.setMode("calendar"),
+        },
+        {
+          kind: "item",
+          label: "Contacts",
+          accel: `${mod}+3`,
+          checked: s.mode === "contacts",
+          run: () => a.setMode("contacts"),
+        },
+        { kind: "separator" },
         {
           kind: "item",
           label: "Classic Layout",
@@ -197,9 +224,9 @@ export function buildMenus(s: MenuState, a: MenuActions): Menu[] {
     {
       title: "Mailbox",
       items: [
-        { kind: "item", label: "Get New Mail", accel: `${mod}+Shift+N`, unavailable: needsMail },
+        { kind: "item", label: "Get New Mail", accel: `${mod}+Shift+N`, unavailable: needsSync },
         { kind: "separator" },
-        { kind: "item", label: "Mark All as Read", unavailable: needsMail },
+        { kind: "item", label: "Mark All as Read", unavailable: soon },
       ],
     },
     {
