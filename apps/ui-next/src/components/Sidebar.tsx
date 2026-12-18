@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Icon, type IconName } from "./Icon";
 import type { AccountStatus } from "../ipc/AccountStatus";
 import type { SyncProgress } from "../ipc/SyncProgress";
@@ -164,6 +165,8 @@ interface Props {
    *  saved searches may share a name with a real mailbox. */
   readonly selectedSmart?: number;
   readonly onAddAccount?: () => void;
+  readonly onMoveMessages?: (ids: readonly number[], destMailboxId: number) => void;
+  readonly onCreateMailbox?: (accountId: number, name: string) => Promise<void>;
 }
 
 const ROLE_ICON: Record<string, string> = {
@@ -300,6 +303,9 @@ function AccountSection(a: {
 }
 
 export function Sidebar(p: Props) {
+  const [dropTargetId, setDropTargetId] = useState<number | null>(null);
+  const [addingFolderAcct, setAddingFolderAcct] = useState<number | null>(null);
+  const [newFolderName, setNewFolderName] = useState("");
   const out: React.ReactNode[] = [];
   let hidden = false;
 
@@ -549,11 +555,31 @@ export function Sidebar(p: Props) {
       // provider" phrasing — a keyring that would not open is not something the
       // provider reported.
       const failDetail = pr?.phase.kind === "failed" ? pr.phase.detail : undefined;
+      const acctId = st ? Number(st.id) : null;
       out.push(
         <AccountSection
           key={`sec-${account}`}
           label={account}
           isAccount
+          {...(acctId !== null && p.onCreateMailbox
+            ? {
+                count: (
+                  <button
+                    type="button"
+                    className="mb-add-btn"
+                    title={`New folder in ${account}`}
+                    aria-label={`New folder in ${account}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAddingFolderAcct((prev) => (prev === acctId ? null : acctId));
+                      setNewFolderName("");
+                    }}
+                  >
+                    +
+                  </button>
+                ),
+              }
+            : {})}
           {...(st ? { dot } : {})}
           {...(st
             ? {
@@ -605,16 +631,70 @@ export function Sidebar(p: Props) {
           {...(backoff !== undefined ? { backoff: { step: backoff } } : {})}
         />,
       );
+      if (acctId !== null && addingFolderAcct === acctId && p.onCreateMailbox) {
+        out.push(
+          <div key={`add-mb-${acctId}`} className="row row-naming">
+            <Icon name="inbox" />
+            <input
+              className="smart-name"
+              autoFocus
+              placeholder="New folder name"
+              aria-label="New folder name"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter" && newFolderName.trim()) {
+                  e.preventDefault();
+                  const name = newFolderName.trim();
+                  setAddingFolderAcct(null);
+                  setNewFolderName("");
+                  void p.onCreateMailbox!(acctId, name);
+                } else if (e.key === "Escape") {
+                  setAddingFolderAcct(null);
+                }
+              }}
+              onBlur={() => setAddingFolderAcct(null)}
+            />
+          </div>,
+        );
+      }
       for (const b of list) {
         out.push(
           <div
             key={`mb-${b.id}`}
-            className="row"
+            className={`row${dropTargetId === b.id ? " drop-target" : ""}`}
             role="button"
             tabIndex={0}
             aria-selected={p.selected === b.name}
             data-mailbox={b.id}
             onClick={() => p.onSelect?.(b.id, b.name)}
+            onDragOver={(e) => {
+              if (!p.onMoveMessages) return;
+              if (e.dataTransfer.types.includes("application/x-lm-message-ids")) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (dropTargetId !== b.id) setDropTargetId(b.id);
+              }
+            }}
+            onDragLeave={() => {
+              if (dropTargetId === b.id) setDropTargetId(null);
+            }}
+            onDrop={(e) => {
+              setDropTargetId(null);
+              if (!p.onMoveMessages) return;
+              const raw = e.dataTransfer.getData("application/x-lm-message-ids");
+              if (!raw) return;
+              e.preventDefault();
+              try {
+                const ids = JSON.parse(raw) as number[];
+                if (Array.isArray(ids) && ids.length > 0) {
+                  p.onMoveMessages(ids, b.id);
+                }
+              } catch {
+                // ignore malformed drag payload
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();

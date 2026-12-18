@@ -316,6 +316,18 @@ export function ReadingPane({
                     ? formatSize(Number(a.sizeBytes))
                     : `${formatSize(Number(a.sizeBytes))} · not downloaded`}
                 </span>
+                {a.downloaded && onOpenAttachment && (
+                  <button
+                    type="button"
+                    className="chip-act"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenAttachment(msgId, pId);
+                    }}
+                  >
+                    Open
+                  </button>
+                )}
               </div>
             );
           })}

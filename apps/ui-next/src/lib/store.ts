@@ -1081,3 +1081,50 @@ export async function notifyDesktop(title: string, body: string): Promise<boolea
   if (!invoke) return false;
   return Boolean((await invoke("notify_desktop", { title, body })) as boolean);
 }
+
+export async function moveMessages(
+  messageIds: readonly number[],
+  mailboxId: number | null,
+  destMailboxId: number,
+): Promise<ActionResult> {
+  const invoke = invoker();
+  if (!invoke) return { ok: false, count: 0 };
+  try {
+    const count = (await invoke("move_messages", {
+      messageIds,
+      mailboxId,
+      destMailboxId,
+    })) as number;
+    return { ok: true, count: Number(count) };
+  } catch (e) {
+    return { ok: false, count: 0, error: String(e) };
+  }
+}
+
+export async function createMailbox(accountId: number, name: string): Promise<number> {
+  const invoke = invoker();
+  if (!invoke) throw new Error("not running in the app");
+  return Number((await invoke("create_mailbox", { accountId, name })) as number);
+}
+
+export async function createCalendar(name: string, colour: string): Promise<CalendarInfo> {
+  const invoke = invoker();
+  if (!invoke) throw new Error("not running in the app");
+  return (await invoke("create_calendar", { name, colour })) as CalendarInfo;
+}
+
+export async function getAutostart(): Promise<boolean> {
+  const invoke = invoker();
+  if (!invoke) return false;
+  try {
+    return Boolean((await invoke("get_autostart")) as boolean);
+  } catch {
+    return false;
+  }
+}
+
+export async function setAutostart(enabled: boolean): Promise<boolean> {
+  const invoke = invoker();
+  if (!invoke) return false;
+  return Boolean((await invoke("set_autostart", { enabled })) as boolean);
+}

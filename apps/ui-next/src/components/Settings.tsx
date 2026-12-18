@@ -8,12 +8,17 @@ import {
   getBackdropPref,
   getDensityPref,
   getLocalePref,
+  getMarkReadDelayMs,
+  getMinimizeOnClosePref,
   getNotificationsPref,
   getUndoHoldSecs,
+  MARK_READ_DELAY_OPTIONS,
   setAccentPref,
   setBackdropPref,
   setDensityPref,
   setLocalePref,
+  setMarkReadDelayMs,
+  setMinimizeOnClosePref,
   setNotificationsPref,
   setUndoHoldSecs,
   UNDO_HOLD_OPTIONS,
@@ -27,6 +32,7 @@ import {
   deleteMcpServer,
   deleteProviderProfile,
   exportContactsVcard,
+  getAutostart,
   importContactsVcard,
   importMboxPath,
   importThunderbirdProfile,
@@ -42,6 +48,7 @@ import {
   saveAiSettings,
   saveMcpServer,
   saveProviderProfile,
+  setAutostart,
   type AiSettingsDraft,
 } from "../lib/store";
 import type { DesktopIntegrationStatusDto } from "../ipc/DesktopIntegrationStatusDto";
@@ -163,6 +170,9 @@ export function Settings({
   const [density, setDensity] = useState<ListDensity>(() => getDensityPref());
   const [desktopNotifs, setDesktopNotifs] = useState<boolean>(() => getNotificationsPref());
   const [notifStatus, setNotifStatus] = useState("");
+  const [markReadDelay, setMarkReadDelay] = useState<number>(() => getMarkReadDelayMs());
+  const [minimizeOnClose, setMinimizeOnClose] = useState<boolean>(() => getMinimizeOnClosePref());
+  const [autostartOn, setAutostartOn] = useState<boolean>(false);
   const [mboxInput, setMboxInput] = useState("");
   const [tbInput, setTbInput] = useState("");
   const [vcardInput, setVcardInput] = useState("");
@@ -221,6 +231,9 @@ export function Settings({
     });
     void loadDesktopIntegrationStatus().then((ds) => {
       if (active) setDesktopStatus(ds);
+    });
+    void getAutostart().then((on) => {
+      if (active) setAutostartOn(on);
     });
     return () => {
       active = false;
@@ -432,6 +445,50 @@ export function Settings({
                   </button>
                 </div>
                 {notifStatus && <p className="prefs-note">{notifStatus}</p>}
+                <label className="prefs-check">
+                  <input
+                    type="checkbox"
+                    checked={autostartOn}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setAutostartOn(next);
+                      void setAutostart(next).catch(() => setAutostartOn(!next));
+                    }}
+                  />
+                  <span>Start Lamb Mail automatically on login</span>
+                </label>
+                <label className="prefs-check">
+                  <input
+                    type="checkbox"
+                    checked={minimizeOnClose}
+                    onChange={(e) => {
+                      setMinimizeOnClose(e.target.checked);
+                      setMinimizeOnClosePref(e.target.checked);
+                    }}
+                  />
+                  <span>Minimize window instead of quitting on close</span>
+                </label>
+              </div>
+
+              <label className="prefs-label" htmlFor="pref-mark-read">
+                Mark read:
+              </label>
+              <div className="prefs-control">
+                <select
+                  id="pref-mark-read"
+                  value={String(markReadDelay)}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setMarkReadDelay(v);
+                    setMarkReadDelayMs(v);
+                  }}
+                >
+                  {MARK_READ_DELAY_OPTIONS.map((opt) => (
+                    <option key={opt.ms} value={String(opt.ms)}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <label className="prefs-label top" htmlFor="pref-mod">

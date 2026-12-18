@@ -6,11 +6,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APPIMAGE="${1:-$ROOT/dist/Lamb-Mail-0.2.0-x86_64.AppImage}"
+APPIMAGE="${1:-$ROOT/dist/Lamb-Mail-0.2.1-x86_64.AppImage}"
 [ -f "$APPIMAGE" ] || { echo "no AppImage at $APPIMAGE" >&2; exit 1; }
 APPIMAGE="$(readlink -f "$APPIMAGE")"
 IMAGE="${SHOT_IMAGE:-ubuntu:24.04}"
-OUT="$ROOT/dist/shots-v020"
+OUT="$ROOT/dist/shots-v021"
 
 mkdir -p "$OUT"
 
@@ -71,7 +71,7 @@ docker run --rm --network host \
 
     NOW=$(date +%s)
     START=$((NOW - (NOW % 3600) + 3600))
-    END=$((START + 3600))
+    END=$((START + 7200))
     sqlite3 "$DB" "
       INSERT OR REPLACE INTO accounts (id, uuid, display_name, email, kind, protocol_config,
                             secret_handle, sync_policy, enabled, state, created_at, updated_at)
@@ -81,12 +81,10 @@ docker run --rm --network host \
         (1,1,\"INBOX\",\"INBOX\"),
         (2,1,\"Sent\",\"Sent\"),
         (3,1,\"Archive\",\"Archive\");
-      INSERT OR REPLACE INTO calendars (id, account_id, uuid, name, colour, kind, read_only, visible)
-      VALUES
-        (1,1,\"cal1\",\"Personal\",\"#3478F6\",\"local\",0,1);
+      DELETE FROM calendars WHERE uuid != \"local-personal\" AND uuid != \"local-birthdays\";
       INSERT OR REPLACE INTO events (id, calendar_id, uid, recurrence_id, summary, location, dtstart_utc, dtend_utc, is_all_day, is_floating, raw_ical, created_at, updated_at)
       VALUES
-        (1,1,\"ev1\",\"\",\"Design Review\",\"Room 4B\",$START,$END,0,0,\"BEGIN:VEVENT\nSUMMARY:Design Review\nEND:VEVENT\",$NOW,$NOW);
+        (1,(SELECT id FROM calendars WHERE uuid=\"local-personal\"),\"ev1\",\"\",\"Design Review\",\"Room 4B\",$START,$END,0,0,\"BEGIN:VEVENT\nSUMMARY:Design Review\nEND:VEVENT\",$NOW,$NOW);
       INSERT OR REPLACE INTO occurrences (event_id, start_utc, end_utc, is_override)
       VALUES (1,$START,$END,0);
       INSERT OR REPLACE INTO address_books (id, account_id, name, read_only)

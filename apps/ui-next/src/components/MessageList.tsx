@@ -34,6 +34,8 @@ interface Props {
   readonly onSort: (k: SortKey) => void;
   readonly onToggleGrouped: () => void;
   readonly onContextAction?: (action: ContextMessageAction) => void;
+  readonly moveTargets?: readonly { readonly id: number; readonly name: string }[];
+  readonly onMoveTo?: (destMailboxId: number) => void;
   /**
    * 03 §5's virtualised path — the store's row count and a sparse accessor.
    *
@@ -392,6 +394,28 @@ export function MessageList(p: Props) {
             <span>Delete</span>
             <span className="maccel" />
           </button>
+          {p.moveTargets && p.moveTargets.length > 0 && p.onMoveTo && (
+            <>
+              <div className="msep" />
+              <div className="ctx-subhead">Move to</div>
+              {p.moveTargets.slice(0, 6).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="menuitem"
+                  className="mi ctx-item"
+                  onClick={() => {
+                    p.onMoveTo!(t.id);
+                    setCtxMenu(null);
+                  }}
+                >
+                  <span className="mcheck" />
+                  <span>{t.name}</span>
+                  <span className="maccel" />
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>
@@ -422,6 +446,12 @@ function Row(props: {
       aria-rowindex={index + 1}
       aria-selected={p.selection.has(m.id)}
       data-i={m.id}
+      draggable
+      onDragStart={(e) => {
+        const ids = p.selection.has(m.id) ? [...p.selection] : [m.id];
+        e.dataTransfer.setData("application/x-lm-message-ids", JSON.stringify(ids));
+        e.dataTransfer.effectAllowed = "move";
+      }}
       onClick={(e) =>
         p.onSelect(m.id, { range: e.shiftKey, toggle: e.ctrlKey || e.metaKey })
       }

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ContactInfo } from "../ipc/ContactInfo";
 import {
   deleteContactEntry,
+  exportContactsVcard,
+  importContactsVcard,
   loadContacts,
   saveContactEntry,
 } from "../lib/store";
@@ -69,7 +71,9 @@ export function ContactsView({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusInfo, setStatusInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const vcardInputRef = useRef<HTMLInputElement | null>(null);
 
   const reload = useCallback(async () => {
     const list = await loadContacts();
@@ -271,6 +275,65 @@ export function ContactsView({
             })
           )}
         </div>
+
+        <div className="contacts-rail-foot">
+          <input
+            ref={vcardInputRef}
+            type="file"
+            accept=".vcf,.vcard,text/vcard"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              setStatusError(null);
+              setStatusInfo(null);
+              void f
+                .text()
+                .then((txt) => importContactsVcard(txt))
+                .then(async (n) => {
+                  setStatusInfo(`Imported ${String(n)} contact(s).`);
+                  await reload();
+                })
+                .catch((err) => setStatusError(String(err)));
+            }}
+          />
+          <button
+            type="button"
+            className="btn"
+            onClick={() => vcardInputRef.current?.click()}
+          >
+            Import vCard
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={contacts.length === 0}
+            onClick={() => {
+              setStatusError(null);
+              setStatusInfo(null);
+              void exportContactsVcard()
+                .then((vc) => {
+                  const blob = new Blob([vc], { type: "text/vcard;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "lamb-mail-contacts.vcf";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setStatusInfo(`Exported ${String(contacts.length)} contact(s).`);
+                })
+                .catch((err) => setStatusError(String(err)));
+            }}
+          >
+            Export vCard
+          </button>
+        </div>
+        {statusInfo && (
+          <div className="contacts-rail-note" role="status">
+            {statusInfo}
+          </div>
+        )}
       </aside>
 
       <main className="contacts-main">

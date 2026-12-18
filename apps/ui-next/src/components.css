@@ -2125,6 +2125,54 @@
 .contact-card-hdr h2 { margin: 0; font-size: 1.0625rem; font-weight: 600; }
 .contact-sub { margin: 2px 0 0; font-size: 0.8125rem; color: var(--text-secondary); }
 .contact-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.contact-card-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.contacts-rail .cal-rail-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--fill-hover);
+  border: 1px solid var(--separator);
+}
+.contacts-rail .cal-rail-tab {
+  appearance: none;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+.contacts-rail .cal-rail-tab.active {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.contacts-rail-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--separator);
+  flex: none;
+}
+.contacts-rail-foot .btn {
+  font-size: 0.72rem;
+  padding: 4px 6px;
+}
+.contacts-rail-note {
+  padding: 0 10px 8px;
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+}
 .contact-fields {
   margin: 0;
   display: grid;
@@ -2134,7 +2182,25 @@
 }
 .contact-fields dt { color: var(--text-secondary); font-weight: 500; }
 .contact-fields dd { margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-.contact-email-link { font-size: 0.8125rem; color: var(--fill-selected); padding: 0; }
+.contact-email-link {
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--fill-selected);
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+}
+.contact-email-link:hover {
+  text-decoration-color: currentColor;
+}
+.contact-email-link:focus-visible {
+  outline: 2px solid var(--fill-selected);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
 .contact-muted { color: var(--text-tertiary); }
 .contact-form-grid {
   display: grid;
@@ -2243,4 +2309,152 @@
 .cal-ev-time {
   color: var(--text-secondary);
   font-size: 0.625rem;
+}
+
+/* --- v0.2.1 Calendar New Form, Multi-hour Event Blocks, Move-to & Chips --- */
+.cal-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.cal-add-btn,
+.mb-add-btn {
+  appearance: none;
+  border: 1px solid var(--separator);
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 4px;
+  width: 18px;
+  height: 18px;
+  line-height: 1;
+  font-size: 0.8125rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+.cal-add-btn:hover,
+.mb-add-btn:hover {
+  background: var(--fill-hover);
+  color: var(--text-primary);
+}
+.cal-new-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--separator);
+  background: var(--bg-raised);
+}
+.cal-new-form input[type="text"] {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--separator);
+  background: var(--bg-content);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.75rem;
+}
+.cal-colour-row {
+  display: flex;
+  gap: 6px;
+}
+.cal-colour-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.cal-colour-dot.active {
+  border-color: var(--text-primary);
+}
+.cal-new-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.cal-hour-canvas {
+  display: grid;
+  position: relative;
+}
+.cal-hour-gutter-col {
+  border-inline-end: 1px solid var(--separator);
+}
+.cal-hour-gutter-cell {
+  box-sizing: border-box;
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+  padding: 2px 6px 0 0;
+  text-align: end;
+  border-bottom: 1px solid var(--separator);
+}
+.cal-day-canvas-col {
+  position: relative;
+  border-inline-end: 1px solid var(--separator);
+}
+.cal-day-canvas-col.today-col {
+  background: color-mix(in srgb, var(--fill-selected) 4%, transparent);
+}
+.cal-hour-bg-slot {
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--separator);
+  cursor: pointer;
+}
+.cal-hour-bg-slot:hover {
+  background: var(--fill-hover);
+}
+.cal-event-block {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  border-left: 3px solid var(--fill-selected);
+  border-radius: 4px;
+  padding: 2px 5px;
+  overflow: hidden;
+  font-size: 0.6875rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: pointer;
+  box-sizing: border-box;
+  z-index: 1;
+}
+.cal-event-block strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctx-subhead {
+  padding: 4px 10px 2px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+.sidebar .row.drop-target {
+  outline: 2px solid var(--fill-selected);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--fill-selected) 18%, transparent);
+}
+.chip-act {
+  appearance: none;
+  border: 1px solid var(--separator);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.6875rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-inline-start: 4px;
+  cursor: pointer;
+}
+.chip-act:hover {
+  background: var(--fill-hover);
 }

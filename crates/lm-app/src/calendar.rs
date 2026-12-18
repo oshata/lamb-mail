@@ -165,6 +165,49 @@ pub fn list_calendars(conn: &Connection) -> Result<Vec<CalendarInfo>, StoreError
     Ok(rows)
 }
 
+pub fn create_local_calendar(
+    conn: &Connection,
+    name: &str,
+    colour: &str,
+) -> Result<CalendarInfo, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("calendar name is required".into());
+    }
+    if trimmed.chars().count() > 80 {
+        return Err("calendar name is too long (max 80 characters)".into());
+    }
+    let clean_colour = if colour.starts_with('#')
+        && (colour.len() == 7 || colour.len() == 4)
+        && colour[1..].chars().all(|c| c.is_ascii_hexdigit())
+    {
+        colour.to_string()
+    } else {
+        "#3478F6".to_string()
+    };
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let uuid = format!("local-{nanos}");
+    conn.execute(
+        "INSERT INTO calendars (account_id, uuid, name, colour, url, kind, read_only, visible)
+         VALUES (NULL, ?1, ?2, ?3, NULL, 'local', 0, 1)",
+        params![uuid, trimmed, clean_colour],
+    )
+    .map_err(|e| e.to_string())?;
+    let id = conn.last_insert_rowid();
+    Ok(CalendarInfo {
+        id,
+        uuid,
+        name: trimmed.to_string(),
+        colour: clean_colour,
+        kind: "local".to_string(),
+        read_only: false,
+        visible: true,
+    })
+}
+
 pub fn set_calendar_visible(
     conn: &Connection,
     calendar_id: i64,
@@ -1553,5 +1596,24 @@ mod tests {
             )
             .unwrap();
         assert_eq!(stored_seq, 3, "attendee RSVP must preserve SEQUENCE");
+    }
+
+    #[test]
+    fn create_local_calendar_inserts_writable_visible_calendar() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = lm_store::Store::open(dir.path().join("store.db")).unwrap();
+        let conn = store.conn();
+        let created = create_local_calendar(conn, "Side Projects", "#FF9500").unwrap();
+        assert_eq!(created.name, "Side Projects");
+        assert_eq!(created.colour, "#FF9500");
+        assert_eq!(created.kind, "local");
+        assert!(!created.read_only);
+        assert!(created.visible);
+
+        let err = create_local_calendar(conn, "   ", "#FF9500");
+        assert!(err.is_err());
+
+        let fallback = create_local_calendar(conn, "Fallback", "not-a-color").unwrap();
+        assert_eq!(fallback.colour, "#3478F6");
     }
 }

@@ -344,13 +344,32 @@ pub fn serve_cid(state: &BodyState, uri: &str) -> Res {
 
     let cid = want.cid.clone();
     let id = want.message_id;
-    let found =
+    let found = if let Some(part_id_str) = cid.strip_prefix("lm-att-") {
+        let Ok(part_id) = part_id_str.parse::<i64>() else {
+            return nothing();
+        };
         state
             .reader
             .read_blocking(&tokio_util::sync::CancellationToken::new(), move |conn| {
                 conn.query_row(
                     "SELECT mime_type, blob_hash FROM message_parts
-                 WHERE message_id = ?1 AND content_id = ?2 AND blob_hash IS NOT NULL",
+                     WHERE message_id = ?1 AND id = ?2 AND blob_hash IS NOT NULL",
+                    rusqlite::params![id, part_id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                )
+                .map(Some)
+                .or_else(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                    other => Err(lm_store::StoreError::from(other)),
+                })
+            })
+    } else {
+        state
+            .reader
+            .read_blocking(&tokio_util::sync::CancellationToken::new(), move |conn| {
+                conn.query_row(
+                    "SELECT mime_type, blob_hash FROM message_parts
+                     WHERE message_id = ?1 AND content_id = ?2 AND blob_hash IS NOT NULL",
                     rusqlite::params![id, cid],
                     |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
                 )
@@ -359,7 +378,8 @@ pub fn serve_cid(state: &BodyState, uri: &str) -> Res {
                     rusqlite::Error::QueryReturnedNoRows => Ok(None),
                     other => Err(lm_store::StoreError::from(other)),
                 })
-            });
+            })
+    };
 
     let Ok(Some((mime, hash))) = found else {
         return nothing();
@@ -538,9 +558,43 @@ pub fn render(
     out.remote_images = sanitised.remote_images;
     out.dropped_cids = sanitised.dropped_cids;
 
+    let mut final_html = sanitised.html;
+    let image_atts: Vec<&BodyAttachment> = out
+        .attachments
+        .iter()
+        .filter(|a| {
+            a.downloaded
+                && matches!(
+                    a.mime_type.to_ascii_lowercase().as_str(),
+                    "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp"
+                )
+        })
+        .collect();
+    if !image_atts.is_empty() {
+        final_html.push_str(
+            "<section style=\"margin-top:20px;padding-top:14px;border-top:1px solid rgba(128,128,128,0.28);\">",
+        );
+        final_html.push_str(
+            "<div style=\"font-size:12px;opacity:0.7;margin-bottom:8px;\">Image Attachments</div>",
+        );
+        final_html.push_str("<div style=\"display:flex;flex-wrap:wrap;gap:12px;\">");
+        for att in image_atts {
+            let esc = escape_html_attr(&att.filename);
+            let cid_url = lm_sanitize::CidRef {
+                message_id,
+                cid: format!("lm-att-{}", att.part_id),
+            }
+            .to_url();
+            final_html.push_str(&format!(
+                "<figure style=\"margin:0;max-width:320px;\"><img src=\"{cid_url}\" alt=\"{esc}\" style=\"max-width:100%;max-height:240px;border-radius:6px;display:block;\" loading=\"lazy\"><figcaption style=\"font-size:11px;opacity:0.75;margin-top:4px;word-break:break-word;\">{esc}</figcaption></figure>"
+            ));
+        }
+        final_html.push_str("</div></section>");
+    }
+
     *current.lock().expect("body mutex") = Rendered {
         message_id,
-        html: sanitised.html,
+        html: final_html,
         // ⚠ Empty until the frame actually fetches. `serve_body` fills it, and
         // until then `serve_link` has nowhere to send the frame back to — which
         // is the honest state: no frame has been served yet.
@@ -548,6 +602,21 @@ pub fn render(
         remote_allowed: out.remote_allowed,
     };
     Ok(out)
+}
+
+fn escape_html_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Records per-sender consent — 10 §4's "Always load from `<sender>`".
@@ -1432,5 +1501,57 @@ mod tests {
             matches!(&undownloaded, Err(e) if e.contains("not been downloaded")),
             "got {undownloaded:?}"
         );
+    }
+
+    #[test]
+    fn inline_image_attachment_preview_renders_and_scopes_to_active_message() {
+        let (_d, s, blobs) = fixture();
+        let conn = s.conn();
+        let png = b"\x89PNG\r\n\x1a\nfake";
+        let hash = blobs.put(png).expect("put png");
+        conn.execute(
+            "INSERT INTO message_parts
+               (message_id, part_path, mime_type, filename, disposition, size_bytes, blob_hash)
+             VALUES (1, '20', 'image/png', 'photo<1>.png', 'attachment', ?1, ?2)",
+            rusqlite::params![png.len() as i64, hash],
+        )
+        .expect("insert png part");
+        let part_id: i64 = conn
+            .query_row(
+                "SELECT id FROM message_parts WHERE message_id = 1 AND part_path = '20'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("part id");
+
+        let current = Current::default();
+        let body = render(&blobs, &current, conn, 1, true).expect("render");
+        assert!(body.attachments.iter().any(|a| a.part_id == part_id));
+        let rendered = current.lock().unwrap().clone();
+        let expected_url = lm_sanitize::CidRef {
+            message_id: 1,
+            cid: format!("lm-att-{part_id}"),
+        }
+        .to_url();
+        assert!(rendered.html.contains(&expected_url));
+        assert!(rendered.html.contains("photo&lt;1&gt;.png"));
+
+        let (_writer, pool) = s.split(lm_store::PoolConfig::default()).unwrap();
+        let state = BodyState {
+            current,
+            reader: pool.handle(),
+            blobs,
+        };
+        let ok = serve_cid(&state, &expected_url);
+        assert_eq!(ok.status(), http::StatusCode::OK);
+        assert_eq!(ok.body(), png);
+
+        let wrong_url = lm_sanitize::CidRef {
+            message_id: 2,
+            cid: format!("lm-att-{part_id}"),
+        }
+        .to_url();
+        let wrong_msg = serve_cid(&state, &wrong_url);
+        assert_eq!(wrong_msg.status(), http::StatusCode::NOT_FOUND);
     }
 }

@@ -2353,6 +2353,91 @@ async fn delete_messages(
 }
 
 #[tauri::command]
+async fn move_messages(
+    state: tauri::State<'_, StoreHandles>,
+    message_ids: Vec<i64>,
+    mailbox_id: Option<i64>,
+    dest_mailbox_id: i64,
+) -> Result<usize, String> {
+    run_message_batch(&state, message_ids, move |conn, id, now| {
+        imap_ops::move_message_to(conn, id, mailbox_id, dest_mailbox_id, now)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn create_mailbox(
+    state: tauri::State<'_, StoreHandles>,
+    account_id: i64,
+    name: String,
+) -> Result<i64, String> {
+    let trimmed = name.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("folder name is required".into());
+    }
+    if trimmed.chars().count() > 100 {
+        return Err("folder name is too long".into());
+    }
+    let now = unix_now();
+    let (mb_id, wake_imap) = state
+        .writer
+        .write(move |conn| {
+            let kind: Option<String> = conn
+                .query_row(
+                    "SELECT kind FROM accounts WHERE id = ?1",
+                    [account_id],
+                    |r| r.get(0),
+                )
+                .ok();
+            let Some(kind) = kind else {
+                return Ok(Err("account not found".to_string()));
+            };
+            let exists: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM mailboxes WHERE account_id = ?1 AND lower(name) = lower(?2)",
+                    rusqlite::params![account_id, trimmed],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if exists > 0 {
+                return Ok(Err(format!("folder \"{trimmed}\" already exists")));
+            }
+            if let Err(e) = conn.execute(
+                "INSERT INTO mailboxes (account_id, name, path) VALUES (?1, ?2, ?2)",
+                rusqlite::params![account_id, trimmed],
+            ) {
+                return Ok(Err(e.to_string()));
+            }
+            let mb_id = conn.last_insert_rowid();
+            let wake_imap = if kind == "imap" {
+                let _ = lm_store::operations::enqueue(
+                    conn,
+                    lm_store::operations::NewOperation {
+                        account_id,
+                        mailbox_id: Some(mb_id),
+                        kind: lm_store::operations::OpKind::CreateMailbox,
+                        target: trimmed.clone(),
+                        payload: Vec::new(),
+                        idempotency_key: format!("create-mb:{account_id}:{trimmed}:{now}"),
+                    },
+                    now,
+                );
+                true
+            } else {
+                false
+            };
+            Ok(Ok((mb_id, wake_imap)))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+    if wake_imap {
+        sync_engine::notify_outbound(account_id, mb_id);
+    }
+    Ok(mb_id)
+}
+
+#[tauri::command]
 async fn get_signature(
     state: tauri::State<'_, StoreHandles>,
     account_id: i64,
@@ -3889,6 +3974,30 @@ async fn notify_desktop(title: String, body: String) -> Result<bool, String> {
     notify::send(&title, &body).await
 }
 
+#[tauri::command]
+async fn create_calendar(
+    state: tauri::State<'_, StoreHandles>,
+    name: String,
+    colour: String,
+) -> Result<calendar::CalendarInfo, String> {
+    state
+        .writer
+        .write(move |conn| Ok(calendar::create_local_calendar(conn, &name, &colour)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_autostart() -> Result<bool, String> {
+    Ok(updater::is_autostart_enabled())
+}
+
+#[tauri::command]
+async fn set_autostart(enabled: bool) -> Result<bool, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    updater::set_autostart_enabled(enabled, &exe)
+}
+
 fn main() {
     // FIRST, before anything can move it. See HostInfo::startup_cwd.
     if let Ok(cwd) = std::env::current_dir() {
@@ -4543,7 +4652,12 @@ fn main() {
             sync_now,
             mark_all_read,
             pick_local_path,
-            notify_desktop
+            notify_desktop,
+            move_messages,
+            create_mailbox,
+            create_calendar,
+            get_autostart,
+            set_autostart
         ])
         // LM_MAIL_THEME lets the screenshot harness capture each viewing mode
         // (docs/03-ui-spec.md §2.1) without driving the UI. It goes through the

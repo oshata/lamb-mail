@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CalendarInfo } from "../ipc/CalendarInfo";
-import type { ContactInfo } from "../ipc/ContactInfo";
 import type { EventOccurrence } from "../ipc/EventOccurrence";
 import type { ParsedEventPreview } from "../ipc/ParsedEventPreview";
 import {
+  createCalendar,
   deleteCalendarEvent,
-  deleteContactEntry,
   loadCalendars,
-  loadContacts,
   loadOccurrences,
   parseNaturalEventText,
   saveCalendarEvent,
-  saveContactEntry,
   setCalendarVisible,
 } from "../lib/store";
 import { Icon } from "./Icon";
+
+const CAL_COLOURS = ["#3478F6", "#AF52DE", "#FF2D55", "#FF9500", "#28CD41"] as const;
+const HOUR_START = 7;
+const HOUR_COUNT = 16; // 07:00 .. 22:00
+const HOUR_PX = 44;
 
 type ViewSpan = "day" | "week" | "month" | "year";
 
@@ -29,16 +31,6 @@ interface EventDraft {
   isAllDay: boolean;
   rrule: string;
   readOnly: boolean;
-}
-
-interface ContactDraft {
-  id: number | null;
-  displayName: string;
-  email: string;
-  phone: string;
-  organization: string;
-  birthday: string;
-  isVip: boolean;
 }
 
 function toLocalInputValue(unixSecs: number): string {
@@ -96,23 +88,20 @@ function formatTimeShort(unixSecs: number): string {
 }
 
 export function CalendarView({
-  initialRailTab = "calendars",
+  onOpenContacts,
 }: {
-  readonly initialRailTab?: "calendars" | "contacts";
+  readonly onOpenContacts?: () => void;
 } = {}) {
   const [span, setSpan] = useState<ViewSpan>("month");
   const [anchor, setAnchor] = useState<Date>(() => startOfDay(new Date()));
   const [calendars, setCalendars] = useState<readonly CalendarInfo[]>([]);
   const [occurrences, setOccurrences] = useState<readonly EventOccurrence[]>([]);
-  const [contacts, setContacts] = useState<readonly ContactInfo[]>([]);
-  const [railTab, setRailTab] = useState<"calendars" | "contacts">(initialRailTab);
-  useEffect(() => {
-    setRailTab(initialRailTab);
-  }, [initialRailTab]);
+  const [addingCal, setAddingCal] = useState(false);
+  const [newCalName, setNewCalName] = useState("");
+  const [newCalColour, setNewCalColour] = useState<string>(CAL_COLOURS[0]);
   const [nlText, setNlText] = useState("");
   const [nlPreview, setNlPreview] = useState<ParsedEventPreview | null>(null);
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
-  const [contactDraft, setContactDraft] = useState<ContactDraft | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const win = useMemo(() => computeWindow(anchor, span), [anchor, span]);
@@ -120,14 +109,12 @@ export function CalendarView({
   const reload = useCallback(async () => {
     const startSec = Math.floor(win.start.getTime() / 1000);
     const endSec = Math.floor(win.end.getTime() / 1000);
-    const [cals, occs, cts] = await Promise.all([
+    const [cals, occs] = await Promise.all([
       loadCalendars(),
       loadOccurrences(startSec, endSec),
-      loadContacts(),
     ]);
     if (cals) setCalendars(cals);
     if (occs) setOccurrences(occs);
-    if (cts) setContacts(cts);
   }, [win]);
 
   useEffect(() => {
@@ -201,19 +188,7 @@ export function CalendarView({
   const openOccurrence = useCallback(
     (occ: EventOccurrence) => {
       if (occ.contactId !== null) {
-        const c = contacts.find((x) => Number(x.id) === Number(occ.contactId));
-        if (c) {
-          setRailTab("contacts");
-          setContactDraft({
-            id: Number(c.id),
-            displayName: c.displayName,
-            email: c.emails[0] ?? "",
-            phone: c.phones[0] ?? "",
-            organization: c.organization ?? "",
-            birthday: c.birthday ?? "",
-            isVip: c.isVip,
-          });
-        }
+        onOpenContacts?.();
         return;
       }
       setEventDraft({
@@ -229,7 +204,7 @@ export function CalendarView({
         readOnly: occ.readOnly,
       });
     },
-    [contacts],
+    [onOpenContacts],
   );
 
   const commitEventDraft = useCallback(async () => {
@@ -267,28 +242,19 @@ export function CalendarView({
     }
   }, [eventDraft, reload]);
 
-  const commitContactDraft = useCallback(async () => {
-    if (!contactDraft) return;
+  const createNewCalendar = useCallback(async () => {
+    const trimmed = newCalName.trim();
+    if (!trimmed) return;
     setStatusError(null);
     try {
-      await saveContactEntry({
-        id: contactDraft.id,
-        displayName: contactDraft.displayName,
-        givenName: null,
-        familyName: null,
-        organization: contactDraft.organization.trim() || null,
-        title: null,
-        birthday: contactDraft.birthday.trim() || null,
-        isVip: contactDraft.isVip,
-        emails: contactDraft.email.trim() ? [contactDraft.email.trim()] : [],
-        phones: contactDraft.phone.trim() ? [contactDraft.phone.trim()] : [],
-      });
-      setContactDraft(null);
+      await createCalendar(trimmed, newCalColour);
+      setNewCalName("");
+      setAddingCal(false);
       await reload();
     } catch (e) {
       setStatusError(String(e));
     }
-  }, [contactDraft, reload]);
+  }, [newCalName, newCalColour, reload]);
 
   const stepPeriod = (dir: -1 | 1) => {
     if (span === "day") setAnchor((d) => addDays(d, dir));
@@ -332,181 +298,103 @@ export function CalendarView({
   return (
     <div className="cal-shell">
       <aside className="cal-rail">
-        <div className="cal-rail-tabs">
-          <button
-            type="button"
-            className={`cal-tab${railTab === "calendars" ? " active" : ""}`}
-            onClick={() => setRailTab("calendars")}
-          >
-            <Icon name="calendar" size={14} /> Calendars
-          </button>
-          <button
-            type="button"
-            className={`cal-tab${railTab === "contacts" ? " active" : ""}`}
-            onClick={() => setRailTab("contacts")}
-          >
-            <Icon name="contacts" size={14} /> Contacts
-          </button>
+        <div className="cal-mini">
+          <div className="cal-mini-head">
+            {anchor.toLocaleDateString([], { month: "short", year: "numeric" })}
+          </div>
+          <div className="cal-mini-grid">
+            {["S", "M", "T", "W", "T", "F", "S"].map((w, i) => (
+              <span key={i} className="cal-mini-w">
+                {w}
+              </span>
+            ))}
+            {monthDays.map((d, i) => (
+              <button
+                key={i}
+                type="button"
+                className={`cal-mini-day${sameDay(d, anchor) ? " sel" : ""}${
+                  sameDay(d, new Date()) ? " today" : ""
+                }${d.getMonth() !== anchor.getMonth() ? " dim" : ""}`}
+                onClick={() => setAnchor(d)}
+              >
+                {d.getDate()}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {railTab === "calendars" ? (
-          <>
-            <div className="cal-mini">
-              <div className="cal-mini-head">
-                {anchor.toLocaleDateString([], { month: "short", year: "numeric" })}
-              </div>
-              <div className="cal-mini-grid">
-                {["S", "M", "T", "W", "T", "F", "S"].map((w, i) => (
-                  <span key={i} className="cal-mini-w">
-                    {w}
-                  </span>
-                ))}
-                {monthDays.map((d, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    className={`cal-mini-day${sameDay(d, anchor) ? " sel" : ""}${
-                      sameDay(d, new Date()) ? " today" : ""
-                    }${d.getMonth() !== anchor.getMonth() ? " dim" : ""}`}
-                    onClick={() => setAnchor(d)}
-                  >
-                    {d.getDate()}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="cal-list-section">
-              <div className="s-label">Calendars</div>
-              {calendars.map((c) => (
-                <label key={String(c.id)} className="cal-item">
-                  <input
-                    type="checkbox"
-                    checked={c.visible}
-                    onChange={(e) => {
-                      void setCalendarVisible(Number(c.id), e.target.checked).then(reload);
-                    }}
-                  />
-                  <span className="cal-dot" style={{ background: c.colour }} />
-                  <span className="cal-name">{c.name}</span>
-                </label>
-              ))}
-            </div>
-          </>
-        ) : (
-          <div className="cal-contacts">
-            <div className="cal-contacts-head">
-              <span className="s-label">Contacts ({contacts.length})</span>
-              <button
-                type="button"
-                className="btn"
-                onClick={() =>
-                  setContactDraft({
-                    id: null,
-                    displayName: "",
-                    email: "",
-                    phone: "",
-                    organization: "",
-                    birthday: "",
-                    isVip: false,
-                  })
-                }
-              >
-                + New
-              </button>
-            </div>
-            {contactDraft && (
-              <div className="cal-contact-form">
-                <input
-                  type="text"
-                  placeholder="Full name"
-                  value={contactDraft.displayName}
-                  onChange={(e) =>
-                    setContactDraft({ ...contactDraft, displayName: e.target.value })
-                  }
-                />
-                <input
-                  type="email"
-                  placeholder="Email"
-                  value={contactDraft.email}
-                  onChange={(e) => setContactDraft({ ...contactDraft, email: e.target.value })}
-                />
-                <input
-                  type="text"
-                  placeholder="Organization"
-                  value={contactDraft.organization}
-                  onChange={(e) =>
-                    setContactDraft({ ...contactDraft, organization: e.target.value })
-                  }
-                />
-                <input
-                  type="text"
-                  placeholder="Birthday (YYYY-MM-DD or --MM-DD)"
-                  value={contactDraft.birthday}
-                  onChange={(e) =>
-                    setContactDraft({ ...contactDraft, birthday: e.target.value })
-                  }
-                />
-                <label className="cal-vip-chk">
-                  <input
-                    type="checkbox"
-                    checked={contactDraft.isVip}
-                    onChange={(e) =>
-                      setContactDraft({ ...contactDraft, isVip: e.target.checked })
-                    }
-                  />
-                  VIP
-                </label>
-                <div className="cal-form-actions">
-                  <button type="button" className="btn" onClick={() => void commitContactDraft()}>
-                    Save
-                  </button>
-                  {contactDraft.id !== null && (
-                    <button
-                      type="button"
-                      className="btn danger"
-                      onClick={() => {
-                        void deleteContactEntry(contactDraft.id!).then(() => {
-                          setContactDraft(null);
-                          void reload();
-                        });
-                      }}
-                    >
-                      Delete
-                    </button>
-                  )}
-                  <button type="button" className="btn" onClick={() => setContactDraft(null)}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-            <ul className="cal-contact-list">
-              {contacts.map((c) => (
-                <li
-                  key={String(c.id)}
-                  className="cal-contact-row"
-                  onClick={() =>
-                    setContactDraft({
-                      id: Number(c.id),
-                      displayName: c.displayName,
-                      email: c.emails[0] ?? "",
-                      phone: c.phones[0] ?? "",
-                      organization: c.organization ?? "",
-                      birthday: c.birthday ?? "",
-                      isVip: c.isVip,
-                    })
-                  }
-                >
-                  <strong>
-                    {c.displayName} {c.isVip ? "★" : ""}
-                  </strong>
-                  <span>{c.emails[0] ?? "No email"}</span>
-                </li>
-              ))}
-            </ul>
+        <div className="cal-list-section">
+          <div className="cal-list-head">
+            <div className="s-label">Calendars</div>
+            <button
+              type="button"
+              className="cal-add-btn"
+              title="New Calendar"
+              aria-label="New Calendar"
+              onClick={() => setAddingCal((v) => !v)}
+            >
+              +
+            </button>
           </div>
-        )}
+          {addingCal && (
+            <div className="cal-new-form">
+              <input
+                type="text"
+                placeholder="Calendar name"
+                aria-label="New calendar name"
+                autoFocus
+                value={newCalName}
+                onChange={(e) => setNewCalName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void createNewCalendar();
+                  } else if (e.key === "Escape") {
+                    setAddingCal(false);
+                  }
+                }}
+              />
+              <div className="cal-colour-row">
+                {CAL_COLOURS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={hex}
+                    className={`cal-colour-dot${newCalColour === hex ? " active" : ""}`}
+                    style={{ background: hex }}
+                    onClick={() => setNewCalColour(hex)}
+                  />
+                ))}
+              </div>
+              <div className="cal-new-actions">
+                <button type="button" className="btn" onClick={() => setAddingCal(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={!newCalName.trim()}
+                  onClick={() => void createNewCalendar()}
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+          )}
+          {calendars.map((c) => (
+            <label key={String(c.id)} className="cal-item">
+              <input
+                type="checkbox"
+                checked={c.visible}
+                onChange={(e) => {
+                  void setCalendarVisible(Number(c.id), e.target.checked).then(reload);
+                }}
+              />
+              <span className="cal-dot" style={{ background: c.colour }} />
+              <span className="cal-name">{c.name}</span>
+            </label>
+          ))}
+        </div>
       </aside>
 
       <main className="cal-main">
@@ -709,66 +597,93 @@ export function CalendarView({
               })}
             </div>
             <div className="cal-hour-body">
-              {Array.from({ length: 15 }, (_, i) => i + 7).map((hr) => {
-                const now = new Date();
-                const nowHr = now.getHours();
-                const nowPct = (now.getMinutes() / 60) * 100;
-                const hrLabel = new Date(2000, 0, 1, hr, 0).toLocaleTimeString([], {
-                  hour: "numeric",
-                });
-                return (
-                  <div
-                    key={hr}
-                    className="cal-hour-row"
-                    style={{
-                      gridTemplateColumns: `58px repeat(${span === "day" ? 1 : 7}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    <div className="cal-hour-gutter">{hrLabel}</div>
-                    {(span === "day" ? [anchor] : weekDays).map((d, idx) => {
-                      const isTodayHr = sameDay(d, now) && nowHr === hr;
-                      const slotOccs = occsForDay(d).filter((o) => {
-                        if (o.isAllDay) return false;
-                        const h = new Date(Number(o.startUtc) * 1000).getHours();
-                        if (hr === 7) return h <= 7;
-                        if (hr === 21) return h >= 21;
-                        return h === hr;
-                      });
-                      return (
+              <div
+                className="cal-hour-canvas"
+                style={{
+                  gridTemplateColumns: `58px repeat(${span === "day" ? 1 : 7}, minmax(0, 1fr))`,
+                  height: `${String(HOUR_COUNT * HOUR_PX)}px`,
+                }}
+              >
+                <div className="cal-hour-gutter-col">
+                  {Array.from({ length: HOUR_COUNT }, (_, i) => i + HOUR_START).map((hr) => (
+                    <div
+                      key={hr}
+                      className="cal-hour-gutter-cell"
+                      style={{ height: `${String(HOUR_PX)}px` }}
+                    >
+                      {new Date(2000, 0, 1, hr, 0).toLocaleTimeString([], {
+                        hour: "numeric",
+                      })}
+                    </div>
+                  ))}
+                </div>
+                {(span === "day" ? [anchor] : weekDays).map((d, idx) => {
+                  const now = new Date();
+                  const isToday = sameDay(d, now);
+                  const nowMins = now.getHours() * 60 + now.getMinutes();
+                  const showNow =
+                    isToday && nowMins >= HOUR_START * 60 && nowMins < (HOUR_START + HOUR_COUNT) * 60;
+                  const nowTop = ((nowMins - HOUR_START * 60) / 60) * HOUR_PX;
+                  const timedOccs = occsForDay(d).filter((o) => !o.isAllDay);
+                  return (
+                    <div
+                      key={idx}
+                      className={`cal-day-canvas-col${isToday ? " today-col" : ""}`}
+                    >
+                      {Array.from({ length: HOUR_COUNT }, (_, i) => i + HOUR_START).map((hr) => (
                         <div
-                          key={idx}
-                          className={`cal-hour-slot${sameDay(d, now) ? " today-col" : ""}`}
+                          key={hr}
+                          className="cal-hour-bg-slot"
+                          style={{ height: `${String(HOUR_PX)}px` }}
                           onClick={() => openNewEvent(d, hr)}
-                        >
-                          {isTodayHr && (
-                            <div
-                              className="cal-now-line"
-                              style={{ top: `${String(nowPct)}%` }}
-                              aria-hidden="true"
-                            />
-                          )}
-                          {slotOccs.map((o) => (
-                            <div
-                              key={`${o.eventId}:${o.startUtc}`}
-                              className="cal-ev-pill"
-                              style={{ borderLeftColor: o.calendarColour }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openOccurrence(o);
-                              }}
-                            >
-                              <span className="cal-ev-time">
-                                {formatTimeShort(Number(o.startUtc))}
-                              </span>{" "}
-                              <strong>{o.summary}</strong>
-                            </div>
-                          ))}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
+                        />
+                      ))}
+                      {showNow && (
+                        <div
+                          className="cal-now-line"
+                          style={{ top: `${String(nowTop)}px` }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {timedOccs.map((o) => {
+                        const sd = new Date(Number(o.startUtc) * 1000);
+                        const ed = new Date(Number(o.endUtc) * 1000);
+                        const startMins = sd.getHours() * 60 + sd.getMinutes();
+                        const rawEndMins = ed.getHours() * 60 + ed.getMinutes();
+                        const endMins =
+                          Number(o.endUtc) > Number(o.startUtc) && rawEndMins > startMins
+                            ? rawEndMins
+                            : startMins + 60;
+                        const clampedStart = Math.max(HOUR_START * 60, Math.min((HOUR_START + HOUR_COUNT) * 60 - 30, startMins));
+                        const clampedEnd = Math.min((HOUR_START + HOUR_COUNT) * 60, Math.max(clampedStart + 30, endMins));
+                        const top = ((clampedStart - HOUR_START * 60) / 60) * HOUR_PX;
+                        const height = Math.max(22, ((clampedEnd - clampedStart) / 60) * HOUR_PX - 2);
+                        return (
+                          <div
+                            key={`${o.eventId}:${o.startUtc}`}
+                            className="cal-event-block"
+                            style={{
+                              top: `${String(top)}px`,
+                              height: `${String(height)}px`,
+                              borderLeftColor: o.calendarColour,
+                              background: `color-mix(in srgb, ${o.calendarColour} 20%, var(--bg-raised))`,
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openOccurrence(o);
+                            }}
+                          >
+                            <span className="cal-ev-time">
+                              {formatTimeShort(Number(o.startUtc))}
+                            </span>
+                            <strong>{o.summary}</strong>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -816,6 +731,24 @@ export function CalendarView({
             }}
           >
             <h3>{eventDraft.id === null ? "New Event" : "Edit Event"}</h3>
+            <label className="cal-f">
+              <span>Calendar</span>
+              <select
+                disabled={eventDraft.readOnly}
+                value={String(eventDraft.calendarId)}
+                onChange={(e) =>
+                  setEventDraft({ ...eventDraft, calendarId: Number(e.target.value) })
+                }
+              >
+                {calendars
+                  .filter((c) => !c.readOnly || Number(c.id) === eventDraft.calendarId)
+                  .map((c) => (
+                    <option key={String(c.id)} value={String(c.id)}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
             <label className="cal-f">
               <span>Title</span>
               <input

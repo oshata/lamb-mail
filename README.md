@@ -6,6 +6,24 @@
 
 Lamb Mail stores your mail, schedules, and contacts locally on your machine, works offline by default, and includes optional AI assistance and user-approved automations without locking you into any cloud provider.
 
+## Downloads
+
+| Architecture | Download | Notes |
+| --- | --- | --- |
+| **Linux x86_64 (Intel / AMD PCs — most users)** | [Lamb-Mail-0.2.1-x86_64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.1/Lamb-Mail-0.2.1-x86_64.AppImage) | Recommended for standard 64-bit PCs & laptops |
+| **Linux aarch64 (ARM64)** | [Lamb-Mail-0.2.1-aarch64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.1/Lamb-Mail-0.2.1-aarch64.AppImage) | For ARM64 Linux boards & VMs |
+| All Releases & Checksums | [GitHub Releases](https://github.com/oshata/lamb-mail/releases/latest) | Includes `.zsync` delta files & `SHA256SUMS` |
+
+## Screenshots
+
+| Mail (Dark · Cal Sunset) | Mail (Light · Cal Sunset) |
+| :---: | :---: |
+| ![Lamb Mail Dark Mode](docs/screenshots/mail-dark.png) | ![Lamb Mail Light Mode](docs/screenshots/mail-light.png) |
+
+| Calendar | Contacts | Settings |
+| :---: | :---: | :---: |
+| ![Lamb Mail Calendar](docs/screenshots/calendar-dark.png) | ![Lamb Mail Contacts](docs/screenshots/contacts-dark.png) | ![Lamb Mail Settings](docs/screenshots/settings-dark.png) |
+
 ## Features
 
 - **Email:**

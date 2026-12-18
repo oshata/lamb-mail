@@ -6,6 +6,14 @@ const DENSITY_KEY = "lm-mail:density";
 const LOCALE_KEY = "lm-mail:locale";
 const BACKDROP_KEY = "lm-mail:backdrop";
 const NOTIF_KEY = "lm-mail:notifications";
+const MARK_READ_DELAY_KEY = "lm-mail:mark-read-delay-ms";
+const MINIMIZE_ON_CLOSE_KEY = "lm-mail:minimize-on-close";
+
+export const MARK_READ_DELAY_OPTIONS = [
+  { label: "Immediately", ms: 0 },
+  { label: "After 2 seconds", ms: 2000 },
+  { label: "Manually", ms: -1 },
+] as const;
 
 export const DEFAULT_UNDO_HOLD_SECS = 10;
 export const UNDO_HOLD_OPTIONS = [0, 5, 10, 20, 30] as const;
@@ -143,6 +151,42 @@ export function getNotificationsPref(): boolean {
 export function setNotificationsPref(on: boolean): void {
   try {
     localStorage.setItem(NOTIF_KEY, on ? "true" : "false");
+  } catch {
+    // ignore
+  }
+}
+
+export function getMarkReadDelayMs(): number {
+  try {
+    const raw = localStorage.getItem(MARK_READ_DELAY_KEY);
+    if (raw === null) return 2000;
+    const n = Number(raw);
+    if (n === 0 || n === 2000 || n === -1) return n;
+  } catch {
+    // ignore
+  }
+  return 2000;
+}
+
+export function setMarkReadDelayMs(ms: number): void {
+  try {
+    localStorage.setItem(MARK_READ_DELAY_KEY, String(ms));
+  } catch {
+    // ignore
+  }
+}
+
+export function getMinimizeOnClosePref(): boolean {
+  try {
+    return localStorage.getItem(MINIMIZE_ON_CLOSE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setMinimizeOnClosePref(on: boolean): void {
+  try {
+    localStorage.setItem(MINIMIZE_ON_CLOSE_KEY, on ? "true" : "false");
   } catch {
     // ignore
   }

@@ -4,7 +4,8 @@ import { MESSAGES } from "./lib/messages";
 import type { MessageBody } from "./ipc/MessageBody";
 import type { ImipInvite } from "./ipc/ImipInvite";
 import type { LinkClick } from "./ipc/LinkClick";
-import { allowRemoteFrom, archiveMessages, deleteMessages, discardSubmission, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, markAllRead, markMessagesJunk, openAttachment, reconsentAccount, removeSmartMailbox, reportReady, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, setMessagesFlags, syncNow, type Loaded } from "./lib/store";
+import { allowRemoteFrom, archiveMessages, createMailbox, deleteMessages, discardSubmission, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, markAllRead, markMessagesJunk, moveMessages, notifyDesktop, openAttachment, reconsentAccount, removeSmartMailbox, reportReady, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, setMessagesFlags, syncNow, type Loaded } from "./lib/store";
+import { getMarkReadDelayMs, getMinimizeOnClosePref, getNotificationsPref } from "./lib/prefs";
 import type { OutboxEntry } from "./ipc/OutboxEntry";
 import { AssistantPanel } from "./components/AssistantPanel";
 import { CalendarView } from "./components/CalendarView";
@@ -410,6 +411,16 @@ export function App() {
           next.set(String(e.payload.accountId), e.payload);
           return next;
         });
+        if (e.payload.phase.kind === "finished" && e.payload.phase.stored > 0) {
+          void reloadStore(false);
+          if (getNotificationsPref()) {
+            const n = e.payload.phase.stored;
+            void notifyDesktop(
+              "Lamb Mail",
+              n === 1 ? "You have 1 new message." : `You have ${String(n)} new messages.`,
+            );
+          }
+        }
       })
       .then((u) => {
         off = u;
@@ -421,7 +432,7 @@ export function App() {
         console.error("sync:progress: subscription failed", err);
       });
     return () => off?.();
-  }, []);
+  }, [reloadStore]);
 
   // `accounts:changed` — the ping that makes 04 §2.5's push indicator reachable.
   //
@@ -1062,8 +1073,80 @@ export function App() {
   }, []);
 
   const onWindowAction = useCallback((a: WinAction) => {
+    if (a === "close" && getMinimizeOnClosePref()) {
+      void windowCommand("minimise");
+      return;
+    }
     void windowCommand(a);
   }, []);
+
+  const onMoveMessages = useCallback(
+    (ids: readonly number[], destMailboxId: number) => {
+      if (source !== "store" || ids.length === 0) return;
+      setActionError(null);
+      void moveMessages(ids, activeMailboxId, destMailboxId).then(async (res) => {
+        if (!res.ok) {
+          if (res.error) setActionError(res.error);
+          return;
+        }
+        await refreshAfterAction(activeMailboxId !== null ? ids : undefined);
+      });
+    },
+    [source, activeMailboxId, refreshAfterAction],
+  );
+
+  const onCreateMailbox = useCallback(
+    async (accountId: number, name: string) => {
+      setActionError(null);
+      try {
+        await createMailbox(accountId, name);
+        await reloadStore(false);
+      } catch (e) {
+        setActionError(String(e));
+      }
+    },
+    [reloadStore],
+  );
+
+  const moveTargets = useMemo(() => {
+    if (source !== "store" || !boxes) return [];
+    const cur = boxes.find((b) => b.id === mailbox.id);
+    return boxes
+      .filter((b) => b.id !== mailbox.id && (!cur || b.accountName === cur.accountName))
+      .map((b) => ({ id: b.id, name: b.name }));
+  }, [source, boxes, mailbox.id]);
+
+  // Track total unread across refreshes so background sync arrivals notify cleanly.
+  const prevUnreadRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (source !== "store" || !boxes) return;
+    const total = boxes.reduce((sum, b) => sum + b.unread, 0);
+    if (prevUnreadRef.current !== null && total > prevUnreadRef.current && getNotificationsPref()) {
+      const diff = total - prevUnreadRef.current;
+      void notifyDesktop(
+        "Lamb Mail",
+        diff === 1 ? "1 new unread message." : `${String(diff)} new unread messages.`,
+      );
+    }
+    prevUnreadRef.current = total;
+  }, [source, boxes]);
+
+  // Configurable auto-mark-as-read timer when a single unread message is opened.
+  useEffect(() => {
+    if (source !== "store" || mode !== "mail" || selection.size !== 1) return;
+    const id = [...selection][0];
+    if (id === undefined) return;
+    const msg = findMessage(id);
+    if (!msg?.unread) return;
+    const delay = getMarkReadDelayMs();
+    if (delay < 0) return;
+    const timer = window.setTimeout(() => {
+      void setMessagesFlags([id], activeMailboxId, { seen: true }).then(async (res) => {
+        if (res.ok) await refreshAfterAction();
+      });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [source, mode, selection, findMessage, activeMailboxId, refreshAfterAction]);
 
   const onSyncNow = useCallback(() => {
     if (syncingNow) return;
@@ -1485,7 +1568,7 @@ export function App() {
 
       <div className="panes">
         {mode === "calendar" ? (
-          <CalendarView initialRailTab="calendars" />
+          <CalendarView onOpenContacts={() => setMode("contacts")} />
         ) : mode === "contacts" ? (
           <ContactsView onComposeTo={onComposeTo} />
         ) : (
@@ -1517,7 +1600,12 @@ export function App() {
               : "All Inboxes"
           }
           {...(source === "store" && boxes
-            ? { boxes, onSelect: onSelectMailbox }
+            ? {
+                boxes,
+                onSelect: onSelectMailbox,
+                onMoveMessages,
+                onCreateMailbox,
+              }
             : {})}
           expanded={expanded}
           collapsed={collapsedSections}
@@ -1606,6 +1694,10 @@ export function App() {
           {...(searchUsedIndex !== undefined ? { searchUsedIndex } : {})}
           onSelect={select}
           onContextAction={onContextAction}
+          moveTargets={moveTargets}
+          onMoveTo={(destId) => {
+            if (selection.size > 0) onMoveMessages([...selection], destId);
+          }}
           onToggleThread={(id) => setOpenThreads((s) => toggle(s, id))}
           onSort={setSort}
           onToggleGrouped={() => setGrouped((g) => !g)}
@@ -1822,7 +1914,7 @@ export function App() {
             aria-label="About Lamb Mail"
           >
             <h2>Lamb Mail</h2>
-            <p className="about-ver">Version 0.2.0</p>
+            <p className="about-ver">Version 0.2.1</p>
             <p className="about-desc">
               Local-first desktop email, calendar, and contacts for Linux.
             </p>

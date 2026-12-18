@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.2.1" date="2026-12-18">
+      <description>
+        <p>Mail workflow &amp; desktop integration upgrades: drag-and-drop and Move to folder context menu, inline IMAP folder creation, safe inline image attachment previews with Open/Save actions, configurable auto-mark-as-read delay, automatic desktop notifications on incoming mail, autostart on login and minimize-on-close toggles, Calendar + New Calendar creation with colour picker and multi-hour Day/Week blocks, Contacts vCard Import/Export and visual polish.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-18">
       <description>
         <p>Daily-driver polish and dedicated views: wired Get New Mail sync and Mark All as Read commands, right-click message context menu, ↑/↓/j/k message navigation, About Lamb Mail dialog, live allowlisted remote image loading, dedicated 2-pane Contacts workspace with direct email compose, hourly Day/Week Calendar time grids with a current-time line, native Linux file/folder pickers and D-Bus desktop notifications, plus dark/light dropdown consistency.</p>

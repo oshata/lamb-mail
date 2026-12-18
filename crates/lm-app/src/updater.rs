@@ -322,6 +322,51 @@ pub fn uninstall_app(
     Ok(removed)
 }
 
+pub fn autostart_desktop_path() -> Option<PathBuf> {
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+        if !xdg.trim().is_empty() {
+            return Some(PathBuf::from(xdg).join("autostart").join("lm-mail.desktop"));
+        }
+    }
+    std::env::var("HOME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(|h| {
+            PathBuf::from(h)
+                .join(".config")
+                .join("autostart")
+                .join("lm-mail.desktop")
+        })
+}
+
+pub fn is_autostart_enabled() -> bool {
+    autostart_desktop_path().is_some_and(|p| p.exists())
+}
+
+pub fn set_autostart_enabled(enabled: bool, current_exe: &Path) -> Result<bool, String> {
+    let Some(path) = autostart_desktop_path() else {
+        return Err("could not determine XDG autostart directory".into());
+    };
+    if !enabled {
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        }
+        return Ok(false);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let target_exec = std::env::var("APPIMAGE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| current_exe.display().to_string());
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Lamb Mail\nExec=\"{target_exec}\"\nIcon=lm-mail\nTerminal=false\nCategories=Network;Email;Calendar;\nX-GNOME-Autostart-enabled=true\n"
+    );
+    std::fs::write(&path, entry).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
