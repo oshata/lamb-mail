@@ -278,6 +278,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Lamb Mail ${GITHUB_REF_NAME}" \
             --generate-notes \
             release-assets/Lamb-Mail-*.AppImage \
             release-assets/Lamb-Mail-*.AppImage.zsync \

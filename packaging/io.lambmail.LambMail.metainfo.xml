@@ -31,9 +31,9 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
-    <release version="1.0.0" date="2026-12-17">
+    <release version="0.1.0" date="2026-12-17">
       <description>
-        <p>Initial 1.0 feature-complete release: IMAP/SMTP mail client, rules, junk filter,
+        <p>Initial 0.1.0 release: IMAP/SMTP mail client, rules, junk filter,
         CalDAV/CardDAV calendar and contacts, optional LLM assistant and MCP bridge,
         bounded agentic automations, importers, accessibility and i18n.</p>
       </description>

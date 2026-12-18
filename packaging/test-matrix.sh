@@ -50,7 +50,8 @@ lm_harness_lock test-matrix
 # somebody moves the lock line.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/refusal.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APPIMAGE="${1:-$ROOT/dist/Lamb-Mail-0.0.1-x86_64.AppImage}"
+VERSION="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$ROOT/Cargo.toml" | head -n1)"
+APPIMAGE="${1:-$ROOT/dist/Lamb-Mail-${VERSION:-0.1.0}-x86_64.AppImage}"
 RESULTS="$ROOT/dist/matrix-results"
 mkdir -p "$RESULTS"
 
