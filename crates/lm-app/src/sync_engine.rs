@@ -506,6 +506,27 @@ pub fn notify_outbound(account_id: i64, mailbox_id: i64) {
     }
 }
 
+/// Enqueue an immediate interactive refresh pass for each `(account_id, mailbox_id)`.
+pub fn trigger_sync_targets(targets: &[(i64, i64)]) -> usize {
+    let mut queued = 0usize;
+    if let Ok(g) = ENGINE.lock() {
+        if let Some(h) = g.as_ref() {
+            for &(account_id, mailbox_id) in targets {
+                if h.tx
+                    .send(Command::Refresh(lm_sync::schedule::Target {
+                        account_id,
+                        mailbox_id,
+                    }))
+                    .is_ok()
+                {
+                    queued += 1;
+                }
+            }
+        }
+    }
+    queued
+}
+
 /// Stop the engine if one is running, and report what it did.
 pub fn stop() -> Option<lm_sync::engine::Stats> {
     ENGINE

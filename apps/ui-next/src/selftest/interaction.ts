@@ -682,13 +682,15 @@ export const INTERACTION_CASES: readonly Case[] = [
         const fullWidth = Math.abs(shell.width - panes.width) < 2 && main.width > 300 && shell.height > 200;
 
         click(contactsBtn);
-        const contactsActive = await until(
-          () => !!qa(".cal-rail .cal-tab.active").find((t) => t.textContent?.includes("Contacts")),
-        );
-        return fullWidth && contactsActive;
+        const contactsFullWidth = await until(() => {
+          const cs = q(".contacts-shell")?.getBoundingClientRect();
+          const cm = q(".contacts-main")?.getBoundingClientRect();
+          return !!cs && !!cm && Math.abs(cs.width - panes.width) < 2 && cm.width > 300 && cs.height > 200;
+        });
+        return fullWidth && contactsFullWidth;
       } finally {
         click(mailBtn);
-        await until(() => !q(".cal-shell") && !!q(".sidebar"));
+        await until(() => !q(".cal-shell") && !q(".contacts-shell") && !!q(".sidebar") && !!q('.toolbar [aria-label="Get New Mail"]'));
       }
     },
   },

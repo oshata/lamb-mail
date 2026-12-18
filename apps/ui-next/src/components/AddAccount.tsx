@@ -258,6 +258,27 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
     <section className="onboarding-screen">
       <h2>Add your mail account</h2>
 
+      <div className="ob-providers" role="group" aria-label="Quick provider presets">
+        {[
+          { label: "iCloud", domain: "icloud.com" },
+          { label: "Gmail", domain: "gmail.com" },
+          { label: "Outlook", domain: "outlook.com" },
+          { label: "Fastmail", domain: "fastmail.com" },
+        ].map((p) => (
+          <button
+            key={p.domain}
+            type="button"
+            className="btn ob-provider-pill"
+            onClick={() => {
+              const local = email.includes("@") ? email.split("@")[0] : email.trim();
+              setEmail(`${local || "you"}@${p.domain}`);
+            }}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
       <label htmlFor={`${idPrefix}-email`}>Email address</label>
       <input id={`${idPrefix}-email`} type="email" value={email} autoComplete="username"
              onChange={(e) => setEmail(e.target.value)} />

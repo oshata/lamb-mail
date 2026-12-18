@@ -1054,3 +1054,30 @@ export async function checkForUpdates(): Promise<UpdateCheckResultDto> {
   if (!invoke) throw new Error("not running in the app");
   return (await invoke("check_for_updates")) as UpdateCheckResultDto;
 }
+
+export async function syncNow(): Promise<number> {
+  const invoke = invoker();
+  if (!invoke) return 0;
+  return Number((await invoke("sync_now")) as number);
+}
+
+export async function markAllRead(mailboxId: number): Promise<number> {
+  const invoke = invoker();
+  if (!invoke) return 0;
+  return Number((await invoke("mark_all_read", { mailboxId })) as number);
+}
+
+export async function pickLocalPath(
+  mode: "file" | "dir",
+  title: string,
+): Promise<string | null> {
+  const invoke = invoker();
+  if (!invoke) return null;
+  return (await invoke("pick_local_path", { mode, title })) as string | null;
+}
+
+export async function notifyDesktop(title: string, body: string): Promise<boolean> {
+  const invoke = invoker();
+  if (!invoke) return false;
+  return Boolean((await invoke("notify_desktop", { title, body })) as boolean);
+}

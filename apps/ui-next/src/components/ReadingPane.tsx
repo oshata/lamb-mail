@@ -235,8 +235,8 @@ export function ReadingPane({
                   * in the app. */}
                 {body.remoteAllowed
                   ? body.remoteImages === 1
-                    ? "1 remote image — loading is not implemented yet"
-                    : `${body.remoteImages} remote images — loading is not implemented yet`
+                    ? "Loaded 1 remote image (sender allowed)"
+                    : `Loaded ${body.remoteImages} remote images (sender allowed)`
                   : body.remoteImages === 1
                     ? "Blocked 1 remote image"
                     : `Blocked ${body.remoteImages} remote images`}

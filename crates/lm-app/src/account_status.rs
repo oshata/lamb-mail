@@ -287,10 +287,10 @@ mod tests {
     /// `Error` means "needs the user" and 03 §223 reserves it for that.
     #[test]
     fn a_broken_watcher_is_reported_without_touching_the_dot() {
+        let _g = crate::watch_health::lock_for_test();
         let (_d, st) = store();
         let c = st.conn();
         seed(c, 1, "a@e.test", 1);
-        crate::watch_health::reset_for_test();
         // Two failures — one is a blip, see `watch_health::BROKEN_AFTER`.
         crate::watch_health::failed(1, "connection refused".into(), 100);
         crate::watch_health::failed(1, "connection refused".into(), 130);
@@ -317,10 +317,10 @@ mod tests {
     /// every time a laptop changed networks.
     #[test]
     fn a_single_watcher_failure_is_not_reported() {
+        let _g = crate::watch_health::lock_for_test();
         let (_d, st) = store();
         let c = st.conn();
         seed(c, 1, "a@e.test", 1);
-        crate::watch_health::reset_for_test();
         crate::watch_health::failed(1, "transient".into(), 100);
 
         let a = load(c)
@@ -337,10 +337,10 @@ mod tests {
     /// must report healthy, or the indicator means nothing.
     #[test]
     fn an_account_with_no_watcher_entry_reports_healthy_push() {
+        let _g = crate::watch_health::lock_for_test();
         let (_d, st) = store();
         let c = st.conn();
         seed(c, 7, "g@e.test", 1);
-        crate::watch_health::reset_for_test();
 
         let a = load(c)
             .expect("load")

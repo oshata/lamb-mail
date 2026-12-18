@@ -281,10 +281,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          VER="${GITHUB_REF_NAME#v}"
+          cat > /tmp/release-notes.md <<EOF
+          ### Downloads
+
+          | Architecture | Download | Notes |
+          | --- | --- | --- |
+          | **Linux x86_64 (Intel / AMD PCs — most users)** | [\`Lamb-Mail-${VER}-x86_64.AppImage\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Lamb-Mail-${VER}-x86_64.AppImage) | Standard 64-bit PCs & laptops |
+          | **Linux aarch64 (ARM64)** | [\`Lamb-Mail-${VER}-aarch64.AppImage\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Lamb-Mail-${VER}-aarch64.AppImage) | ARM64 Linux boards & VMs |
+          | Checksums | [\`SHA256SUMS\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/SHA256SUMS) | SHA-256 verification |
+
+          EOF
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f "tag_name=${GITHUB_REF_NAME}" -q '.body' >> /tmp/release-notes.md || true
           gh release create "${GITHUB_REF_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "Lamb Mail ${GITHUB_REF_NAME}" \
-            --generate-notes \
-            release-assets/Lamb-Mail-*.AppImage \
+            --notes-file /tmp/release-notes.md \
+            release-assets/Lamb-Mail-*-x86_64.AppImage \
+            release-assets/Lamb-Mail-*-aarch64.AppImage \
             release-assets/Lamb-Mail-*.AppImage.zsync \
             release-assets/SHA256SUMS

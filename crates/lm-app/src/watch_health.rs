@@ -113,22 +113,29 @@ pub fn snapshot() -> BTreeMap<i64, Health> {
 }
 
 #[cfg(test)]
+static TEST_GUARD: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
 pub fn reset_for_test() {
     table().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Acquires the process-wide test lock and clears the watcher table.
+/// Tests in other modules (`account_status`) must hold this guard whenever
+/// exercising watcher failure reporting in parallel with `cargo test`.
+#[cfg(test)]
+pub fn lock_for_test() -> std::sync::MutexGuard<'static, ()> {
+    let g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    reset_for_test();
+    g
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // ⚠ These share one process-global table, so they are serialised behind a
-    // mutex rather than trusting cargo's thread scheduling. A flaky test about
-    // a health indicator would be its own small joke.
-    static GUARD: Mutex<()> = Mutex::new(());
     fn locked() -> std::sync::MutexGuard<'static, ()> {
-        let g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
-        reset_for_test();
-        g
+        lock_for_test()
     }
 
     #[test]

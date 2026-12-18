@@ -119,6 +119,7 @@ pub struct Rendered {
     /// moved. `serve_link` sends the frame back to the URL it actually came
     /// from, not to one this module believes it came from.
     pub frame_uri: String,
+    pub remote_allowed: bool,
 }
 
 /// The one body currently rendered.
@@ -369,29 +370,35 @@ pub fn serve_cid(state: &BodyState, uri: &str) -> Res {
     inline_resource(&mime, bytes)
 }
 
-/// Layer 5 — `lmmail-remote:`, which resolves to nothing until unblocked.
+/// Layer 5 — `lmmail-remote:`, resolving only once the user has allowlisted the sender.
 ///
-/// ⚠⚠ **It resolves to nothing FULL STOP, in this build.** 10 §4 says the
-/// scheme resolves once the user unblocks the sender; resolving it means making
-/// an outbound HTTP request, and 10 §5 puts the only `reqwest::Client` in the
-/// workspace inside `lm-policy` — a constructor that does not exist yet because
-/// nothing in the application makes an HTTP request. So "Always load from
-/// `<sender>`" records consent and the images still do not appear.
-///
-/// That is a real gap and it is deliberately loud rather than silent: the
-/// allowlist is recorded, the notice reflects it, and this handler names the
-/// missing piece instead of pretending the fetch failed. Building it here would
-/// mean a second HTTP client in the tree, which `deny.toml` exists to refuse.
+/// Uses `lm_policy::HttpClient` with redirects refused and a strict 8 MiB
+/// response cap, wrapped via `inline_resource` so only safe non-SVG image
+/// MIME types can render inside the isolated frame.
 pub fn serve_remote(state: &BodyState, uri: &str) -> Res {
     let Some(want) = lm_sanitize::RemoteRef::parse(uri) else {
         return nothing();
     };
-    let cur = state.current.lock().expect("body mutex");
-    if cur.message_id != want.message_id || cur.message_id == 0 {
+    let allowed = {
+        let cur = state.current.lock().expect("body mutex");
+        cur.message_id == want.message_id && cur.message_id != 0 && cur.remote_allowed
+    };
+    if !allowed {
         return nothing();
     }
-    // No fetch. See the note above.
-    nothing()
+    if !(want.url.starts_with("https://") || want.url.starts_with("http://")) {
+        return nothing();
+    }
+    let Ok(client) = lm_policy::HttpClient::new(
+        lm_policy::EgressPolicy::new(lm_policy::EgressMode::Open),
+        std::time::Duration::from_secs(10),
+    ) else {
+        return nothing();
+    };
+    let Ok((mime, bytes)) = client.get_bytes(&want.url, 8 * 1024 * 1024) else {
+        return nothing();
+    };
+    inline_resource(&mime, bytes)
 }
 
 /// Wraps blob bytes as a response the frame may render.
@@ -538,6 +545,7 @@ pub fn render(
         // until then `serve_link` has nowhere to send the frame back to — which
         // is the honest state: no frame has been served yet.
         frame_uri: String::new(),
+        remote_allowed: out.remote_allowed,
     };
     Ok(out)
 }
@@ -1049,6 +1057,7 @@ mod tests {
             message_id: id,
             html: html.into(),
             frame_uri: String::new(),
+            remote_allowed: false,
         }))
     }
 

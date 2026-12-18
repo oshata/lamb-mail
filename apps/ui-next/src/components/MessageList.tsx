@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { compareText } from "../lib/collate";
 import type { MessageWindow } from "../lib/window";
@@ -7,6 +7,16 @@ import { formatListDate } from "../lib/format";
 import { describe, isEmpty, matches, type Query } from "../lib/query";
 import { Icon } from "./Icon";
 import { recordListWork } from "../lib/frames";
+
+export type ContextMessageAction =
+  | "reply"
+  | "replyAll"
+  | "forward"
+  | "toggleRead"
+  | "toggleFlag"
+  | "archive"
+  | "junk"
+  | "delete";
 
 interface Props {
   readonly messages: readonly Message[];
@@ -23,6 +33,7 @@ interface Props {
   readonly onToggleThread: (id: number) => void;
   readonly onSort: (k: SortKey) => void;
   readonly onToggleGrouped: () => void;
+  readonly onContextAction?: (action: ContextMessageAction) => void;
   /**
    * 03 §5's virtualised path — the store's row count and a sparse accessor.
    *
@@ -110,6 +121,40 @@ export function MessageList(p: Props) {
   // not: results are their own ordered set.
   const virtual = p.window !== undefined && !searching;
   const scroller = useRef<HTMLDivElement>(null);
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    unread: boolean;
+    flagged: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [ctxMenu]);
+
+  const onRowContextMenu = (e: React.MouseEvent, m: Message) => {
+    if (!p.onContextAction) return;
+    e.preventDefault();
+    if (!p.selection.has(m.id)) {
+      p.onSelect(m.id, { range: false, toggle: false });
+    }
+    setCtxMenu({
+      x: Math.min(e.clientX, window.innerWidth - 210),
+      y: Math.min(e.clientY, window.innerHeight - 280),
+      unread: Boolean(m.unread),
+      flagged: Boolean(m.flagged),
+    });
+  };
   // ⚠ Hooks run on every render, so the virtualiser is constructed either way
   // and simply counts zero rows when it is not driving the list.
   const rowWindow = useVirtualizer({
@@ -186,7 +231,7 @@ export function MessageList(p: Props) {
                 style={{ transform: `translateY(${item.start}px)`, height: `${ROW_H}px` }}
               >
                 {m ? (
-                  <Row m={m} index={item.index} now={now} p={p} />
+                  <Row m={m} index={item.index} now={now} p={p} onContextMenu={onRowContextMenu} />
                 ) : (
                   // ⚠ A placeholder of the SAME HEIGHT, and it says what it is.
                   // A row that renders nothing would let the scrollbar lie
@@ -247,8 +292,107 @@ export function MessageList(p: Props) {
         )
       ) : (
         rows.map((m, i) => (
-          <Row key={m.id} m={m} index={i} now={now} p={p} />
+          <Row key={m.id} m={m} index={i} now={now} p={p} onContextMenu={onRowContextMenu} />
         ))
+      )}
+
+      {ctxMenu && p.onContextAction && (
+        <div
+          className="dropdown ctx-menu"
+          role="menu"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {(
+            [
+              ["reply", "Reply"],
+              ["replyAll", "Reply All"],
+              ["forward", "Forward"],
+            ] as const
+          ).map(([act, label]) => (
+            <button
+              key={act}
+              type="button"
+              role="menuitem"
+              className="mi ctx-item"
+              onClick={() => {
+                p.onContextAction!(act);
+                setCtxMenu(null);
+              }}
+            >
+              <span className="mcheck" />
+              <span>{label}</span>
+              <span className="maccel" />
+            </button>
+          ))}
+          <div className="msep" />
+          <button
+            type="button"
+            role="menuitem"
+            className="mi ctx-item"
+            onClick={() => {
+              p.onContextAction!("toggleRead");
+              setCtxMenu(null);
+            }}
+          >
+            <span className="mcheck" />
+            <span>{ctxMenu.unread ? "Mark as Read" : "Mark as Unread"}</span>
+            <span className="maccel" />
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="mi ctx-item"
+            onClick={() => {
+              p.onContextAction!("toggleFlag");
+              setCtxMenu(null);
+            }}
+          >
+            <span className="mcheck" />
+            <span>{ctxMenu.flagged ? "Remove Flag" : "Flag"}</span>
+            <span className="maccel" />
+          </button>
+          <div className="msep" />
+          <button
+            type="button"
+            role="menuitem"
+            className="mi ctx-item"
+            onClick={() => {
+              p.onContextAction!("archive");
+              setCtxMenu(null);
+            }}
+          >
+            <span className="mcheck" />
+            <span>Archive</span>
+            <span className="maccel" />
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="mi ctx-item"
+            onClick={() => {
+              p.onContextAction!("junk");
+              setCtxMenu(null);
+            }}
+          >
+            <span className="mcheck" />
+            <span>Mark as Junk</span>
+            <span className="maccel" />
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="mi ctx-item"
+            onClick={() => {
+              p.onContextAction!("delete");
+              setCtxMenu(null);
+            }}
+          >
+            <span className="mcheck" />
+            <span>Delete</span>
+            <span className="maccel" />
+          </button>
+        </div>
       )}
     </div>
   );
@@ -268,8 +412,9 @@ function Row(props: {
   index: number;
   now: number;
   p: Props;
+  onContextMenu: (e: React.MouseEvent, m: Message) => void;
 }) {
-  const { m, index, now, p } = props;
+  const { m, index, now, p, onContextMenu } = props;
   return (
     <div
       className={`msg${p.grouped && m.parent !== undefined ? " child" : ""}`}
@@ -280,6 +425,7 @@ function Row(props: {
       onClick={(e) =>
         p.onSelect(m.id, { range: e.shiftKey, toggle: e.ctrlKey || e.metaKey })
       }
+      onContextMenu={(e) => onContextMenu(e, m)}
     >
       {m.unread && <div className="dot" />}
       <div className="from">

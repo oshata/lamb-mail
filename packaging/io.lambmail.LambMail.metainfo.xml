@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.2.0" date="2026-12-18">
+      <description>
+        <p>Daily-driver polish and dedicated views: wired Get New Mail sync and Mark All as Read commands, right-click message context menu, ↑/↓/j/k message navigation, About Lamb Mail dialog, live allowlisted remote image loading, dedicated 2-pane Contacts workspace with direct email compose, hourly Day/Week Calendar time grids with a current-time line, native Linux file/folder pickers and D-Bus desktop notifications, plus dark/light dropdown consistency.</p>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-18">
       <description>
         <p>Add selectable Window tint presets in Settings → General (Cal Sunset, Neutral, Pacific Mist, Redwood, Golden Hour) with frosted vibrancy across chrome, Mail panes, and Calendar rail/header.</p>

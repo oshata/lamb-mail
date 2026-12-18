@@ -46,7 +46,10 @@ export interface MenuActions {
   readonly setGrouped: (on: boolean) => void;
   readonly openSettings: () => void;
   readonly openOnboarding: () => void;
+  readonly openAbout: () => void;
   readonly openCompose: () => void;
+  readonly syncNow?: () => void;
+  readonly markAllRead?: () => void;
   readonly windowCommand: (a: "minimise" | "maximise" | "close") => void;
   readonly archiveSelected?: () => void;
   readonly deleteSelected?: () => void;
@@ -82,13 +85,13 @@ export const modLabel = (m: "ctrl" | "super"): string => (m === "ctrl" ? "Ctrl" 
 export function buildMenus(s: MenuState, a: MenuActions): Menu[] {
   const mod = modLabel(s.modifier);
   const soon = "not implemented yet";
-  const needsSync = "use automatic background sync or Settings → Accounts";
+  const noMailbox = "select a mailbox first";
 
   return [
     {
       title: "Lamb Mail",
       items: [
-        { kind: "item", label: "About Lamb Mail", unavailable: soon },
+        { kind: "item", label: "About Lamb Mail", run: a.openAbout },
         { kind: "separator" },
         { kind: "item", label: "Settings…", accel: `${mod}+,`, run: a.openSettings },
         { kind: "separator" },
@@ -224,9 +227,18 @@ export function buildMenus(s: MenuState, a: MenuActions): Menu[] {
     {
       title: "Mailbox",
       items: [
-        { kind: "item", label: "Get New Mail", accel: `${mod}+Shift+N`, unavailable: needsSync },
+        {
+          kind: "item",
+          label: "Get New Mail",
+          accel: `${mod}+Shift+N`,
+          ...(a.syncNow ? { run: a.syncNow } : { unavailable: "add a mail account first" }),
+        },
         { kind: "separator" },
-        { kind: "item", label: "Mark All as Read", unavailable: soon },
+        {
+          kind: "item",
+          label: "Mark All as Read",
+          ...(a.markAllRead ? { run: a.markAllRead } : { unavailable: noMailbox }),
+        },
       ],
     },
     {

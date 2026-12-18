@@ -5,6 +5,7 @@ const ACCENT_KEY = "lm-mail:accent";
 const DENSITY_KEY = "lm-mail:density";
 const LOCALE_KEY = "lm-mail:locale";
 const BACKDROP_KEY = "lm-mail:backdrop";
+const NOTIF_KEY = "lm-mail:notifications";
 
 export const DEFAULT_UNDO_HOLD_SECS = 10;
 export const UNDO_HOLD_OPTIONS = [0, 5, 10, 20, 30] as const;
@@ -128,6 +129,22 @@ export function setBackdropPref(tint: BackdropTint): void {
   }
   if (typeof document !== "undefined") {
     document.documentElement.dataset.backdrop = tint;
+  }
+}
+
+export function getNotificationsPref(): boolean {
+  try {
+    return localStorage.getItem(NOTIF_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setNotificationsPref(on: boolean): void {
+  try {
+    localStorage.setItem(NOTIF_KEY, on ? "true" : "false");
+  } catch {
+    // ignore
   }
 }
 

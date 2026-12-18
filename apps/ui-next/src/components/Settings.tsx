@@ -8,11 +8,13 @@ import {
   getBackdropPref,
   getDensityPref,
   getLocalePref,
+  getNotificationsPref,
   getUndoHoldSecs,
   setAccentPref,
   setBackdropPref,
   setDensityPref,
   setLocalePref,
+  setNotificationsPref,
   setUndoHoldSecs,
   UNDO_HOLD_OPTIONS,
   type BackdropTint,
@@ -35,6 +37,8 @@ import {
   loadMcpServers,
   loadPreviousRecipients,
   loadProviderProfiles,
+  notifyDesktop,
+  pickLocalPath,
   saveAiSettings,
   saveMcpServer,
   saveProviderProfile,
@@ -157,6 +161,8 @@ export function Settings({
   const [accent, setAccent] = useState<string>(() => getAccentPref());
   const [backdrop, setBackdrop] = useState<BackdropTint>(() => getBackdropPref());
   const [density, setDensity] = useState<ListDensity>(() => getDensityPref());
+  const [desktopNotifs, setDesktopNotifs] = useState<boolean>(() => getNotificationsPref());
+  const [notifStatus, setNotifStatus] = useState("");
   const [mboxInput, setMboxInput] = useState("");
   const [tbInput, setTbInput] = useState("");
   const [vcardInput, setVcardInput] = useState("");
@@ -394,6 +400,38 @@ export function Settings({
                   />
                   <span>Show email addresses in the reading pane</span>
                 </label>
+                <div className="prefs-inline-check">
+                  <label className="prefs-check">
+                    <input
+                      type="checkbox"
+                      checked={desktopNotifs}
+                      onChange={(e) => {
+                        setDesktopNotifs(e.target.checked);
+                        setNotificationsPref(e.target.checked);
+                      }}
+                    />
+                    <span>Desktop notifications for new mail</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setNotifStatus("");
+                      void notifyDesktop("Lamb Mail", "Desktop notifications are active.")
+                        .then((ok) =>
+                          setNotifStatus(
+                            ok
+                              ? "Sent test notification."
+                              : "No D-Bus notification daemon responded.",
+                          ),
+                        )
+                        .catch((err) => setNotifStatus(String(err)));
+                    }}
+                  >
+                    Test notification
+                  </button>
+                </div>
+                {notifStatus && <p className="prefs-note">{notifStatus}</p>}
               </div>
 
               <label className="prefs-label top" htmlFor="pref-mod">
@@ -935,6 +973,17 @@ export function Settings({
                     type="button"
                     className="btn"
                     onClick={() => {
+                      void pickLocalPath("file", "Select .mbox archive or folder").then((p) => {
+                        if (p) setMboxInput(p);
+                      });
+                    }}
+                  >
+                    Browse…
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
                       if (!mboxInput.trim()) return;
                       void importMboxPath(mboxInput.trim(), null)
                         .then((r) =>
@@ -955,6 +1004,17 @@ export function Settings({
                     value={tbInput}
                     onChange={(e) => setTbInput(e.target.value)}
                   />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      void pickLocalPath("dir", "Select Thunderbird profile folder").then((p) => {
+                        if (p) setTbInput(p);
+                      });
+                    }}
+                  >
+                    Browse…
+                  </button>
                   <button
                     type="button"
                     className="btn"

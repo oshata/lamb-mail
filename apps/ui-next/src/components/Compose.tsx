@@ -436,6 +436,23 @@ export function Compose() {
     const replyTo = Number(params.get("replyTo"));
     if (isComposeMode(mode) && Number.isInteger(replyTo) && replyTo > 0) {
       void loadSeed(mode, replyTo);
+    } else {
+      try {
+        const preTo = localStorage.getItem("lm-mail:compose-to");
+        if (preTo) {
+          localStorage.removeItem("lm-mail:compose-to");
+          setRecipients(
+            splitAddresses(
+              preTo
+                .split(",")
+                .map((x) => x.trim())
+                .filter(Boolean),
+            ),
+          );
+        }
+      } catch {
+        // ignore
+      }
     }
   }, [loadSeed]);
 

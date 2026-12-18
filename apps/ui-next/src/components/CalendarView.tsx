@@ -177,10 +177,10 @@ export function CalendarView({
   }, [nlPreview, defaultWritableCalId, reload]);
 
   const openNewEvent = useCallback(
-    (day?: Date) => {
+    (day?: Date, hour = 9) => {
       const base = day ?? anchor;
       const startSec = Math.floor(
-        new Date(base.getFullYear(), base.getMonth(), base.getDate(), 9, 0, 0).getTime() / 1000,
+        new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour, 0, 0).getTime() / 1000,
       );
       setEventDraft({
         id: null,
@@ -655,16 +655,43 @@ export function CalendarView({
         )}
 
         {(span === "week" || span === "day") && (
-          <div className="cal-week-grid" style={{ gridTemplateColumns: `repeat(${span === "day" ? 1 : 7}, 1fr)` }}>
-            {(span === "day" ? [anchor] : weekDays).map((d, idx) => {
-              const dayOccs = occsForDay(d);
-              return (
-                <div key={idx} className="cal-day-col" onClick={() => openNewEvent(d)}>
-                  <div className="cal-day-hdr">
-                    {d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+          <div className="cal-hour-grid-wrap">
+            <div
+              className="cal-hour-cols-hdr"
+              style={{
+                gridTemplateColumns: `58px repeat(${span === "day" ? 1 : 7}, minmax(0, 1fr))`,
+              }}
+            >
+              <div className="cal-hour-corner">Time</div>
+              {(span === "day" ? [anchor] : weekDays).map((d, idx) => {
+                const isToday = sameDay(d, new Date());
+                return (
+                  <div key={idx} className={`cal-day-hdr${isToday ? " today" : ""}`}>
+                    {d.toLocaleDateString([], {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                    })}
                   </div>
-                  <div className="cal-day-list">
-                    {dayOccs.map((o) => (
+                );
+              })}
+            </div>
+            <div
+              className="cal-allday-row"
+              style={{
+                gridTemplateColumns: `58px repeat(${span === "day" ? 1 : 7}, minmax(0, 1fr))`,
+              }}
+            >
+              <div className="cal-hour-gutter">All day</div>
+              {(span === "day" ? [anchor] : weekDays).map((d, idx) => {
+                const allDayOccs = occsForDay(d).filter((o) => o.isAllDay);
+                return (
+                  <div
+                    key={idx}
+                    className="cal-allday-cell"
+                    onClick={() => openNewEvent(d, 9)}
+                  >
+                    {allDayOccs.map((o) => (
                       <div
                         key={`${o.eventId}:${o.startUtc}`}
                         className="cal-ev-pill"
@@ -674,18 +701,75 @@ export function CalendarView({
                           openOccurrence(o);
                         }}
                       >
-                        <div>
-                          {o.isAllDay
-                            ? "All day"
-                            : `${formatTimeShort(Number(o.startUtc))} – ${formatTimeShort(Number(o.endUtc))}`}
-                        </div>
-                        <strong>{o.summary}</strong>
+                        {o.summary}
                       </div>
                     ))}
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            <div className="cal-hour-body">
+              {Array.from({ length: 15 }, (_, i) => i + 7).map((hr) => {
+                const now = new Date();
+                const nowHr = now.getHours();
+                const nowPct = (now.getMinutes() / 60) * 100;
+                const hrLabel = new Date(2000, 0, 1, hr, 0).toLocaleTimeString([], {
+                  hour: "numeric",
+                });
+                return (
+                  <div
+                    key={hr}
+                    className="cal-hour-row"
+                    style={{
+                      gridTemplateColumns: `58px repeat(${span === "day" ? 1 : 7}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    <div className="cal-hour-gutter">{hrLabel}</div>
+                    {(span === "day" ? [anchor] : weekDays).map((d, idx) => {
+                      const isTodayHr = sameDay(d, now) && nowHr === hr;
+                      const slotOccs = occsForDay(d).filter((o) => {
+                        if (o.isAllDay) return false;
+                        const h = new Date(Number(o.startUtc) * 1000).getHours();
+                        if (hr === 7) return h <= 7;
+                        if (hr === 21) return h >= 21;
+                        return h === hr;
+                      });
+                      return (
+                        <div
+                          key={idx}
+                          className={`cal-hour-slot${sameDay(d, now) ? " today-col" : ""}`}
+                          onClick={() => openNewEvent(d, hr)}
+                        >
+                          {isTodayHr && (
+                            <div
+                              className="cal-now-line"
+                              style={{ top: `${String(nowPct)}%` }}
+                              aria-hidden="true"
+                            />
+                          )}
+                          {slotOccs.map((o) => (
+                            <div
+                              key={`${o.eventId}:${o.startUtc}`}
+                              className="cal-ev-pill"
+                              style={{ borderLeftColor: o.calendarColour }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openOccurrence(o);
+                              }}
+                            >
+                              <span className="cal-ev-time">
+                                {formatTimeShort(Number(o.startUtc))}
+                              </span>{" "}
+                              <strong>{o.summary}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

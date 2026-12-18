@@ -4,10 +4,11 @@ import { MESSAGES } from "./lib/messages";
 import type { MessageBody } from "./ipc/MessageBody";
 import type { ImipInvite } from "./ipc/ImipInvite";
 import type { LinkClick } from "./ipc/LinkClick";
-import { allowRemoteFrom, archiveMessages, deleteMessages, discardSubmission, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, markMessagesJunk, openAttachment, reconsentAccount, removeSmartMailbox, reportReady, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, setMessagesFlags, type Loaded } from "./lib/store";
+import { allowRemoteFrom, archiveMessages, deleteMessages, discardSubmission, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, markAllRead, markMessagesJunk, openAttachment, reconsentAccount, removeSmartMailbox, reportReady, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, setMessagesFlags, syncNow, type Loaded } from "./lib/store";
 import type { OutboxEntry } from "./ipc/OutboxEntry";
 import { AssistantPanel } from "./components/AssistantPanel";
 import { CalendarView } from "./components/CalendarView";
+import { ContactsView } from "./components/ContactsView";
 import { pageSize, useMessageWindow } from "./lib/window";
 import type { Sort } from "./ipc/Sort";
 import type { AccountStatus } from "./ipc/AccountStatus";
@@ -18,7 +19,7 @@ import type { LayoutMode, SortKey } from "./lib/types";
 import { Icon } from "./components/Icon";
 import { AccountError } from "./components/AccountError";
 import { Sidebar } from "./components/Sidebar";
-import { MessageList } from "./components/MessageList";
+import { MessageList, type ContextMessageAction } from "./components/MessageList";
 import { ReadingPane } from "./components/ReadingPane";
 import { SearchField } from "./components/SearchField";
 import { describe as describeQuery, EMPTY_QUERY, isEmpty as queryIsEmpty, scopeTerm, toQueryString, type Query, type Scope } from "./lib/query";
@@ -79,6 +80,8 @@ export function App() {
   /** Distinct from `selfTest === null`, which now also means "nobody asked". */
   const [selfTestRunning, setSelfTestRunning] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
   const [modifier, setModifier] = useState<"ctrl" | "super">("ctrl");
   const [wm, setWm] = useState<{ side: string; order: readonly string[] }>({
     side: "right",
@@ -1062,6 +1065,59 @@ export function App() {
     void windowCommand(a);
   }, []);
 
+  const onSyncNow = useCallback(() => {
+    if (syncingNow) return;
+    setSyncingNow(true);
+    setActionError(null);
+    void syncNow()
+      .then(() => reloadStore(false))
+      .catch((e) => setActionError(String(e)))
+      .finally(() => setSyncingNow(false));
+  }, [syncingNow, reloadStore]);
+
+  const onMarkAllRead = useCallback(() => {
+    if (source !== "store" || activeMailboxId === null) return;
+    setActionError(null);
+    void markAllRead(activeMailboxId)
+      .then(() => refreshAfterAction())
+      .catch((e) => setActionError(String(e)));
+  }, [source, activeMailboxId, refreshAfterAction]);
+
+  const onComposeTo = useCallback(
+    (email: string) => {
+      try {
+        localStorage.setItem("lm-mail:compose-to", email);
+      } catch {
+        // ignore
+      }
+      openCompose();
+    },
+    [openCompose],
+  );
+
+  const onContextAction = useCallback(
+    (action: ContextMessageAction) => {
+      if (action === "reply") onReplySelected();
+      else if (action === "replyAll") onReplyAllSelected();
+      else if (action === "forward") onForwardSelected();
+      else if (action === "toggleRead") onToggleReadSelected();
+      else if (action === "toggleFlag") onToggleFlagSelected();
+      else if (action === "archive") onArchiveSelected();
+      else if (action === "junk") onMarkJunkSelected(true);
+      else if (action === "delete") onDeleteSelected();
+    },
+    [
+      onReplySelected,
+      onReplyAllSelected,
+      onForwardSelected,
+      onToggleReadSelected,
+      onToggleFlagSelected,
+      onArchiveSelected,
+      onMarkJunkSelected,
+      onDeleteSelected,
+    ],
+  );
+
   const menuState: MenuState = {
     mode, layout, sidebar, menubar, addresses, theme, sort, grouped, modifier, sortbar,
   };
@@ -1076,12 +1132,15 @@ export function App() {
     setSort,
     setGrouped,
     openSettings: () => setSettingsOpen(true),
+    openAbout: () => setAboutOpen(true),
+    syncNow: onSyncNow,
     openOnboarding: () => {
       setSkipped(false);
       setShowOnboarding(true);
     },
     openCompose: () => openCompose(),
     windowCommand: onWindowAction,
+    ...(source === "store" && activeMailboxId !== null ? { markAllRead: onMarkAllRead } : {}),
     ...(source === "store" && selectedId !== undefined
       ? {
           replySelected: onReplySelected,
@@ -1110,8 +1169,41 @@ export function App() {
       const t = e.target as HTMLElement | null;
       const typing =
         t?.tagName === "INPUT" || t?.tagName === "TEXTAREA" || t?.isContentEditable === true;
+      if (aboutOpen && e.key === "Escape") {
+        e.preventDefault();
+        setAboutOpen(false);
+        return;
+      }
       const cmd = matchShortcut(e, modifier);
-      if (!cmd) return;
+      if (!cmd) {
+        if (
+          !typing &&
+          mode === "mail" &&
+          !settingsOpen &&
+          !aboutOpen &&
+          !document.querySelector(".onboarding-scrim") &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          order.length > 0 &&
+          (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k")
+        ) {
+          e.preventDefault();
+          const curIdx = selectedId !== undefined ? order.indexOf(selectedId) : -1;
+          const forward = e.key === "ArrowDown" || e.key === "j";
+          const nextIdx =
+            curIdx === -1
+              ? forward
+                ? 0
+                : order.length - 1
+              : Math.max(0, Math.min(order.length - 1, curIdx + (forward ? 1 : -1)));
+          const nextId = order[nextIdx];
+          if (nextId !== undefined) {
+            select(nextId, { range: false, toggle: false });
+          }
+        }
+        return;
+      }
       // ⚠⚠ `saveSearch` IS ALLOWED WHILE TYPING, and that is not a loosening of
       // the rule — it is the rule applied. The exclusion exists so a letter
       // typed into a field stays a letter; `⌘⇧S` is not a letter. And §9 point
@@ -1124,6 +1216,7 @@ export function App() {
       if (typing && cmd !== "settings" && cmd !== "saveSearch") return;
       e.preventDefault();
       if (cmd === "settings") setSettingsOpen(true);
+      else if (cmd === "syncNow") onSyncNow();
       else if (cmd === "compose") openCompose();
       else if (cmd === "toggleSidebar") setSidebar((v) => !v);
       else if (cmd === "closeWindow") onWindowAction("close");
@@ -1144,6 +1237,13 @@ export function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [
     modifier,
+    mode,
+    settingsOpen,
+    aboutOpen,
+    order,
+    selectedId,
+    select,
+    onSyncNow,
     openCompose,
     onWindowAction,
     onSaveSearch,
@@ -1308,6 +1408,14 @@ export function App() {
                  }}>
               <Icon name="compose" />
             </div>
+            <div className={`tb${syncingNow ? " spinning" : ""}`} role="button" tabIndex={0}
+                 aria-label="Get New Mail"
+                 onClick={onSyncNow}
+                 onKeyDown={(e) => {
+                   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSyncNow(); }
+                 }}>
+              <Icon name="refresh" />
+            </div>
             <div className="tb" role="button" tabIndex={0} aria-label="Reply"
                  onClick={onReplySelected}
                  onKeyDown={(e) => {
@@ -1376,8 +1484,10 @@ export function App() {
       </div>
 
       <div className="panes">
-        {mode !== "mail" ? (
-          <CalendarView initialRailTab={mode === "contacts" ? "contacts" : "calendars"} />
+        {mode === "calendar" ? (
+          <CalendarView initialRailTab="calendars" />
+        ) : mode === "contacts" ? (
+          <ContactsView onComposeTo={onComposeTo} />
         ) : (
           <>
         <Sidebar
@@ -1495,6 +1605,7 @@ export function App() {
           query={query}
           {...(searchUsedIndex !== undefined ? { searchUsedIndex } : {})}
           onSelect={select}
+          onContextAction={onContextAction}
           onToggleThread={(id) => setOpenThreads((s) => toggle(s, id))}
           onSort={setSort}
           onToggleGrouped={() => setGrouped((g) => !g)}
@@ -1697,6 +1808,39 @@ export function App() {
             setErrorFor(a);
           }}
         />
+      )}
+      {aboutOpen && (
+        <div
+          className="sheet-scrim"
+          onPointerDown={(e) => e.target === e.currentTarget && setAboutOpen(false)}
+        >
+          <div
+            className="sheet about-dialog"
+            id="about-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="About Lamb Mail"
+          >
+            <h2>Lamb Mail</h2>
+            <p className="about-ver">Version 0.2.0</p>
+            <p className="about-desc">
+              Local-first desktop email, calendar, and contacts for Linux.
+            </p>
+            <p className="about-meta">
+              Licensed under Apache-2.0 · Offline-first SQLite store
+            </p>
+            <div className="about-actions">
+              <button
+                type="button"
+                className="btn primary"
+                autoFocus
+                onClick={() => setAboutOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

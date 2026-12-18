@@ -31,6 +31,7 @@ export type Command =
   | "replyAll"
   | "forward"
   | "send"
+  | "syncNow"
   | "modeMail"
   | "modeCalendar"
   | "modeContacts";
@@ -85,7 +86,7 @@ export function matchShortcut(
   switch (e.key) {
     case "n":
     case "N":
-      return e.shiftKey ? null : "compose";
+      return e.shiftKey ? "syncNow" : "compose";
     case "w":
     case "W":
       return "closeWindow";

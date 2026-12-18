@@ -53,6 +53,7 @@ mod importer;
 mod junk;
 mod list;
 mod mcp_bridge;
+mod notify;
 mod oauth_ipc;
 mod refreshing_creds;
 mod reindex;
@@ -3767,6 +3768,127 @@ async fn allow_remote_from(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn sync_now(state: tauri::State<'_, StoreHandles>) -> Result<usize, String> {
+    let token = tokio_util::sync::CancellationToken::new();
+    let targets = state
+        .reader
+        .read(&token, move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT a.id,
+                            COALESCE(
+                              (SELECT m.id FROM mailboxes m
+                                WHERE m.account_id = a.id AND m.role = 'inbox'
+                                ORDER BY m.id LIMIT 1),
+                              (SELECT m.id FROM mailboxes m
+                                WHERE m.account_id = a.id
+                                ORDER BY m.id LIMIT 1)
+                            ) AS mb_id
+                       FROM accounts a
+                      WHERE a.enabled = 1 AND a.kind = 'imap'",
+                )
+                .map_err(lm_store::StoreError::from)?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+                })
+                .map_err(lm_store::StoreError::from)?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (acc_id, mb_opt) = row.map_err(lm_store::StoreError::from)?;
+                if let Some(mb_id) = mb_opt {
+                    out.push((acc_id, mb_id));
+                }
+            }
+            Ok(out)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(sync_engine::trigger_sync_targets(&targets))
+}
+
+#[tauri::command]
+async fn mark_all_read(
+    state: tauri::State<'_, StoreHandles>,
+    mailbox_id: i64,
+) -> Result<usize, String> {
+    let token = tokio_util::sync::CancellationToken::new();
+    let ids = state
+        .reader
+        .read(&token, move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT DISTINCT mm.message_id
+                       FROM message_mailboxes mm
+                       JOIN messages m ON m.id = mm.message_id
+                      WHERE mm.mailbox_id = ?1 AND (m.flags & 1) = 0",
+                )
+                .map_err(lm_store::StoreError::from)?;
+            let rows = stmt
+                .query_map([mailbox_id], |r| r.get::<_, i64>(0))
+                .map_err(lm_store::StoreError::from)?;
+            let mut ids = Vec::new();
+            for r in rows {
+                ids.push(r.map_err(lm_store::StoreError::from)?);
+            }
+            Ok(ids)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    run_message_batch(&state, ids, move |conn, id, now| {
+        imap_ops::set_message_flags(conn, id, Some(mailbox_id), Some(true), None, now)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pick_local_path(mode: String, title: String) -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        let is_dir = mode == "dir";
+        let kargs: Vec<&str> = if is_dir {
+            vec!["--getexistingdirectory", "--title", &title]
+        } else {
+            vec!["--getopenfilename", "--title", &title]
+        };
+        if let Ok(out) = std::process::Command::new("kdialog").args(&kargs).output() {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                return Ok((!s.is_empty()).then_some(s));
+            }
+            if out.status.code() == Some(1) {
+                return Ok(None);
+            }
+        }
+        let zargs: Vec<&str> = if is_dir {
+            vec!["--file-selection", "--directory", "--title", &title]
+        } else {
+            vec!["--file-selection", "--title", &title]
+        };
+        if let Ok(out) = std::process::Command::new("zenity").args(&zargs).output() {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                return Ok((!s.is_empty()).then_some(s));
+            }
+            if out.status.code() == Some(1) {
+                return Ok(None);
+            }
+        }
+        Err("No desktop file picker (kdialog/zenity) found; paste the path manually.".into())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn notify_desktop(title: String, body: String) -> Result<bool, String> {
+    notify::send(&title, &body).await
+}
+
 fn main() {
     // FIRST, before anything can move it. See HostInfo::startup_cwd.
     if let Ok(cwd) = std::env::current_dir() {
@@ -4417,7 +4539,11 @@ fn main() {
             import_contacts_vcard,
             get_desktop_integration_status,
             install_desktop_integration,
-            check_for_updates
+            check_for_updates,
+            sync_now,
+            mark_all_read,
+            pick_local_path,
+            notify_desktop
         ])
         // LM_MAIL_THEME lets the screenshot harness capture each viewing mode
         // (docs/03-ui-spec.md §2.1) without driving the UI. It goes through the

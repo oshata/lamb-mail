@@ -3,15 +3,20 @@ import { t } from "../i18n";
 import type { Theme } from "../lib/menus";
 import {
   ACCENT_SWATCHES,
+  BACKDROP_OPTIONS,
   getAccentPref,
+  getBackdropPref,
   getDensityPref,
   setAccentPref,
+  setBackdropPref,
   setDensityPref,
+  type BackdropTint,
   type ListDensity,
 } from "../lib/prefs";
 import {
   importMboxPath,
   importThunderbirdProfile,
+  pickLocalPath,
   saveAiSettings,
 } from "../lib/store";
 import { AddAccount } from "./AddAccount";
@@ -112,6 +117,7 @@ function ChooseLook({
   readonly setTheme: (t: Theme) => void;
 }) {
   const [accent, setAccent] = useState<string>(() => getAccentPref());
+  const [backdrop, setBackdrop] = useState<BackdropTint>(() => getBackdropPref());
   const [density, setDensity] = useState<ListDensity>(() => getDensityPref());
 
   return (
@@ -155,6 +161,24 @@ function ChooseLook({
             />
           ))}
         </div>
+      </div>
+      <div className="srow">
+        <label className="slabel" htmlFor="ob-backdrop">Window tint</label>
+        <select
+          id="ob-backdrop"
+          value={backdrop}
+          onChange={(e) => {
+            const v = e.target.value as BackdropTint;
+            setBackdrop(v);
+            setBackdropPref(v);
+          }}
+        >
+          {BACKDROP_OPTIONS.map((opt) => (
+            <option key={opt.id} value={opt.id}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
       </div>
       <div className="srow">
         <span className="slabel">{t("settings-density")}</span>
@@ -272,6 +296,18 @@ function Import() {
         <button
           type="button"
           className="btn"
+          disabled={busy}
+          onClick={() => {
+            void pickLocalPath("file", "Select .mbox archive").then((p) => {
+              if (p) setMboxPath(p);
+            });
+          }}
+        >
+          Browse…
+        </button>
+        <button
+          type="button"
+          className="btn"
           disabled={busy || !mboxPath.trim()}
           onClick={() => {
             setBusy(true);
@@ -297,6 +333,18 @@ function Import() {
           value={tbPath}
           onChange={(e) => setTbPath(e.target.value)}
         />
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={() => {
+            void pickLocalPath("dir", "Select Thunderbird profile folder").then((p) => {
+              if (p) setTbPath(p);
+            });
+          }}
+        >
+          Browse…
+        </button>
         <button
           type="button"
           className="btn"
