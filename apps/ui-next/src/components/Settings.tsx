@@ -218,7 +218,7 @@ export function Settings({
 
   useEffect(() => {
     returnTo.current = document.activeElement;
-    sheet.current?.querySelector<HTMLElement>("button, input, select")?.focus();
+    sheet.current?.querySelector<HTMLElement>(".settings-nav-item.active, button, input, select")?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();

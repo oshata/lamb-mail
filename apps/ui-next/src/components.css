@@ -266,7 +266,7 @@
 
 /* --- message list (§5) --- */
 .list {
-  background: var(--bg-content); border-inline-end: 1px solid var(--separator);
+  background: var(--bg-list); border-inline-end: 1px solid var(--separator);
   overflow-y: auto; min-width: 0;
 }
 /* 03 §5's virtualised list. The rows are absolutely positioned inside a spacer
@@ -341,7 +341,10 @@
 .empty-sub { font-size: 0.75rem; }
 
 /* --- reading pane (§6) --- */
-.reading { padding: 22px 26px; overflow-y: auto; min-width: 0; }
+.reading {
+  background: var(--bg-content);
+  padding: 22px 26px; overflow-y: auto; min-width: 0;
+}
 .reading h1 { font: 600 1.0625rem/1.3 system-ui; margin-bottom: 14px; }
 .hdr {
   display: flex; align-items: center; gap: 10px; padding-bottom: 14px;
@@ -1056,25 +1059,38 @@
   gap: 12px;
   overflow-y: auto;
 }
-.cal-rail-tabs { display: flex; gap: 4px; }
+.cal-rail-tabs,
+.cal-views {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--fill-hover);
+  border: 1px solid var(--separator);
+}
+.cal-rail-tabs { display: flex; width: 100%; }
 .cal-tab {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 5px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--separator);
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: none;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
+  font: inherit;
   font-size: 0.75rem;
-  cursor: pointer;
+  font-weight: 500;
+  cursor: default;
 }
+.cal-tab:hover { color: var(--text-primary); }
 .cal-tab.active {
-  background: var(--fill-selected);
-  border-color: var(--fill-selected);
-  color: #FFFFFF;
+  background: var(--bg-content);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 .cal-mini-head { font-weight: 600; font-size: 0.75rem; margin-bottom: 6px; }
 .cal-mini-grid {
@@ -1146,10 +1162,20 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px;
-  gap: 10px;
+  padding: 0;
+  gap: 0;
+  background: var(--bg-content);
   position: relative;
-  overflow: auto;
+  overflow: hidden;
+}
+.cal-header-bar {
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--separator);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
 }
 .cal-top {
   display: flex;
@@ -1158,31 +1184,52 @@
   align-items: center;
   gap: 8px;
 }
-.cal-nav, .cal-views { display: flex; align-items: center; gap: 6px; }
-.cal-heading { font-size: 1rem; font-weight: 600; margin-inline-start: 6px; }
-.cal-view-btn {
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--separator);
-  background: transparent;
-  color: var(--text-primary);
+.cal-nav, .cal-actions { display: flex; align-items: center; gap: 6px; }
+.cal-nav .btn, .cal-actions .btn {
+  min-height: 24px;
+  padding: 3px 9px;
   font-size: 0.75rem;
-  cursor: pointer;
+  line-height: 1.3;
+  border-radius: 5px;
 }
+.cal-heading { font-size: 0.9375rem; font-weight: 600; margin-inline-start: 6px; }
+.cal-view-btn {
+  padding: 3px 9px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: default;
+}
+.cal-view-btn:hover { color: var(--text-primary); }
 .cal-view-btn.active {
-  background: var(--fill-selected);
-  border-color: var(--fill-selected);
-  color: #FFFFFF;
+  background: var(--bg-content);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 .cal-nl { display: flex; flex-direction: column; gap: 6px; }
 .cal-nl-input {
   width: 100%;
-  padding: 6px 10px;
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 4px 10px;
   border-radius: 6px;
   border: 1px solid var(--separator);
-  background: var(--bg-raised);
+  background: var(--bg-content);
   color: var(--text-primary);
-  font-size: 0.8125rem;
+  font: inherit;
+  font-size: 0.75rem;
+}
+.cal-content-area {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
 }
 .cal-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .cal-chip {
@@ -1195,20 +1242,23 @@
 .cal-month-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  border-top: 1px solid var(--separator);
-  border-left: 1px solid var(--separator);
   flex: 1 1 auto;
+  min-height: 100%;
 }
 .cal-dow {
-  padding: 4px 6px;
+  padding: 5px 8px;
   font-size: 0.6875rem;
+  font-weight: 600;
+  text-align: end;
+  background: var(--bg-sidebar);
   color: var(--text-secondary);
   border-right: 1px solid var(--separator);
   border-bottom: 1px solid var(--separator);
 }
+.cal-dow:nth-child(7n) { border-right: none; }
 .cal-cell {
   min-height: 76px;
-  padding: 4px;
+  padding: 5px 6px;
   border-right: 1px solid var(--separator);
   border-bottom: 1px solid var(--separator);
   display: flex;
@@ -1216,9 +1266,10 @@
   gap: 3px;
   cursor: pointer;
 }
+.cal-cell:nth-child(7n) { border-right: none; }
 .cal-cell.dim { opacity: 0.55; }
 .cal-cell.sel { background: var(--fill-hover); }
-.cal-cell-num { font-size: 0.6875rem; font-weight: 600; }
+.cal-cell-num { font-size: 0.6875rem; font-weight: 600; align-self: flex-end; }
 .cal-cell-events { display: flex; flex-direction: column; gap: 2px; }
 .cal-ev-pill {
   font-size: 0.6875rem;
@@ -1230,7 +1281,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cal-week-grid { display: grid; gap: 8px; flex: 1 1 auto; }
+.cal-week-grid { display: grid; gap: 8px; flex: 1 1 auto; padding: 12px; }
 .cal-day-col {
   border: 1px solid var(--separator);
   border-radius: 6px;
@@ -1246,6 +1297,7 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 10px;
+  padding: 12px;
 }
 .cal-year-card {
   padding: 12px;
@@ -1496,9 +1548,9 @@
 
 /* ── Compact classic Preferences dialog (v0.1.4) ────────────────────────── */
 .settings-dialog {
-  width: min(580px, 92vw);
-  height: auto;
-  max-height: min(470px, 84vh);
+  width: min(600px, 92vw);
+  height: min(480px, 84vh);
+  max-height: 84vh;
   padding: 0;
   overflow: hidden;
   display: flex;

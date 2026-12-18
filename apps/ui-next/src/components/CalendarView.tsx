@@ -510,85 +510,100 @@ export function CalendarView({
       </aside>
 
       <main className="cal-main">
-        <div className="cal-top">
-          <div className="cal-nav">
-            <button type="button" className="btn" onClick={() => stepPeriod(-1)}>
-              ◀
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setAnchor(startOfDay(new Date()))}
-            >
-              Today
-            </button>
-            <button type="button" className="btn" onClick={() => stepPeriod(1)}>
-              ▶
-            </button>
-            <h2 className="cal-heading">{headingLabel}</h2>
-          </div>
-
-          <div className="cal-views" role="tablist" aria-label="Calendar span">
-            {(["day", "week", "month", "year"] as const).map((v) => (
+        <div className="cal-header-bar">
+          <div className="cal-top">
+            <div className="cal-nav">
               <button
-                key={v}
                 type="button"
-                role="tab"
-                aria-selected={span === v}
-                className={`cal-view-btn${span === v ? " active" : ""}`}
-                onClick={() => setSpan(v)}
+                className="btn"
+                aria-label="Previous period"
+                onClick={() => stepPeriod(-1)}
               >
-                {v[0]?.toUpperCase() + v.slice(1)}
+                ◀
               </button>
-            ))}
-            <button type="button" className="btn primary" onClick={() => openNewEvent()}>
-              + New Event
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setAnchor(startOfDay(new Date()))}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                className="btn"
+                aria-label="Next period"
+                onClick={() => stepPeriod(1)}
+              >
+                ▶
+              </button>
+              <h2 className="cal-heading">{headingLabel}</h2>
+            </div>
 
-        <div className="cal-nl">
-          <input
-            type="text"
-            className="cal-nl-input"
-            aria-label="Quick event entry"
-            placeholder="Quick add: e.g. lunch with Sam Thursday 1pm at Blue Bottle"
-            value={nlText}
-            onChange={(e) => setNlText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && nlPreview) {
-                e.preventDefault();
-                void createFromNl();
-              } else if (e.key === "Escape") {
-                setNlText("");
-                setNlPreview(null);
-              }
-            }}
-          />
-          {nlPreview && (
-            <div className="cal-chips">
-              <span className="cal-chip">{nlPreview.title}</span>
-              <span className="cal-chip">
-                {new Date(Number(nlPreview.startUtc) * 1000).toLocaleString([], {
-                  month: "short",
-                  day: "numeric",
-                  hour: nlPreview.isAllDay ? undefined : "numeric",
-                  minute: nlPreview.isAllDay ? undefined : "2-digit",
-                })}
-              </span>
-              {nlPreview.location && <span className="cal-chip">@ {nlPreview.location}</span>}
-              {nlPreview.rrule && <span className="cal-chip">{nlPreview.rrule}</span>}
-              {nlPreview.attendees.length > 0 && (
-                <span className="cal-chip">{nlPreview.attendees.join(", ")}</span>
-              )}
-              <button type="button" className="btn" onClick={() => void createFromNl()}>
-                Add Event
+            <div className="cal-actions">
+              <div className="cal-views" role="tablist" aria-label="Calendar span">
+                {(["day", "week", "month", "year"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    aria-selected={span === v}
+                    className={`cal-view-btn${span === v ? " active" : ""}`}
+                    onClick={() => setSpan(v)}
+                  >
+                    {v[0]?.toUpperCase() + v.slice(1)}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="btn primary" onClick={() => openNewEvent()}>
+                + New Event
               </button>
             </div>
-          )}
+          </div>
+
+          <div className="cal-nl">
+            <input
+              type="text"
+              className="cal-nl-input"
+              aria-label="Quick event entry"
+              placeholder="Quick add: e.g. lunch with Sam Thursday 1pm at Blue Bottle"
+              value={nlText}
+              onChange={(e) => setNlText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && nlPreview) {
+                  e.preventDefault();
+                  void createFromNl();
+                } else if (e.key === "Escape") {
+                  setNlText("");
+                  setNlPreview(null);
+                }
+              }}
+            />
+            {nlPreview && (
+              <div className="cal-chips">
+                <span className="cal-chip">{nlPreview.title}</span>
+                <span className="cal-chip">
+                  {new Date(Number(nlPreview.startUtc) * 1000).toLocaleString([], {
+                    month: "short",
+                    day: "numeric",
+                    hour: nlPreview.isAllDay ? undefined : "numeric",
+                    minute: nlPreview.isAllDay ? undefined : "2-digit",
+                  })}
+                </span>
+                {nlPreview.location && <span className="cal-chip">@ {nlPreview.location}</span>}
+                {nlPreview.rrule && <span className="cal-chip">{nlPreview.rrule}</span>}
+                {nlPreview.attendees.length > 0 && (
+                  <span className="cal-chip">{nlPreview.attendees.join(", ")}</span>
+                )}
+                <button type="button" className="btn" onClick={() => void createFromNl()}>
+                  Add Event
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        {statusError && (
+        <div className="cal-content-area">
+          {statusError && (
           <div className="linkbar" role="alert">
             <span className="linkbar-note">{statusError}</span>
             <button type="button" className="linkbar-x" onClick={() => setStatusError(null)}>
@@ -699,6 +714,7 @@ export function CalendarView({
             })}
           </div>
         )}
+        </div>
 
         {eventDraft && (
           <div

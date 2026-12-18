@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.1.5" date="2026-12-18">
+      <description>
+        <p>Unify surface palette and eliminate the background gradient bleed across Mail and Calendar panes, lock Settings Preferences to a consistent fixed size across all tabs, and refine Calendar header and grid styling.</p>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-12-18">
       <description>
         <p>Compact classic Preferences toolbar and tight form layout for Settings, fix light-on-white dropdown styling on dark themes with explicit color-scheme and appearance rules, and keep field heights slim across all tabs.</p>

@@ -3,10 +3,11 @@
    absolute size belongs to the user (§15 text scaling). */
 
 :root {
-  --bg-window: #ECECEC;
+  --bg-window: #F2F2F4;
   --bg-content: #FFFFFF;
-  --bg-sidebar: rgba(246, 246, 246, 0.72);
-  --bg-chrome: rgba(240, 240, 240, 0.80);
+  --bg-list: #F7F7F9;
+  --bg-sidebar: #EBEBED;
+  --bg-chrome: #EFEFF1;
   --bg-raised: #FFFFFF;
   --sidebar-blur: blur(30px) saturate(180%);
   --fill-selected: #3478F6;
@@ -32,10 +33,11 @@
 
 :root[data-theme="dark"], :root:not([data-theme]) {
   color-scheme: dark;
-  --bg-window: #1E1E1E;
-  --bg-content: #1C1C1E;
-  --bg-sidebar: rgba(38, 38, 40, 0.72);
-  --bg-chrome: rgba(44, 44, 46, 0.80);
+  --bg-window: #242426;
+  --bg-content: #202022;
+  --bg-list: #222224;
+  --bg-sidebar: #262628;
+  --bg-chrome: #2C2C2E;
   --bg-raised: #2C2C2E;
   --fill-selected-inactive: #3A3A3C;
   --fill-hover: rgba(255, 255, 255, 0.06);
@@ -47,10 +49,11 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg-window: #ECECEC;
+  --bg-window: #F2F2F4;
   --bg-content: #FFFFFF;
-  --bg-sidebar: rgba(246, 246, 246, 0.72);
-  --bg-chrome: rgba(240, 240, 240, 0.80);
+  --bg-list: #F7F7F9;
+  --bg-sidebar: #EBEBED;
+  --bg-chrome: #EFEFF1;
   --bg-raised: #FFFFFF;
   --fill-selected-inactive: #D4D4D6;
   --fill-hover: rgba(0, 0, 0, 0.045);
@@ -68,6 +71,7 @@
   color-scheme: dark;
   --bg-window: #000000;
   --bg-content: #000000;
+  --bg-list: #000000;
   --bg-sidebar: #000000;
   --bg-chrome: #000000;
   --bg-raised: #0E0E10;
@@ -87,13 +91,13 @@
    legibility, and disagrees about text luminance. */
 @media (prefers-contrast: more) {
   :root, :root[data-theme="light"] {
-    --bg-sidebar: #FFFFFF; --bg-chrome: #FFFFFF; --sidebar-blur: none;
+    --bg-sidebar: #FFFFFF; --bg-chrome: #FFFFFF; --bg-list: #FFFFFF; --sidebar-blur: none;
     --fill-selected: #0B47B8; --fill-hover: rgba(0,0,0,.12);
     --text-secondary: #1A1A1A; --text-tertiary: #333333;
     --separator: rgba(0,0,0,.55);
   }
   :root[data-theme="dark"], :root[data-theme="oled"] {
-    --bg-sidebar: #000000; --bg-chrome: #000000; --sidebar-blur: none;
+    --bg-sidebar: #000000; --bg-chrome: #000000; --bg-list: #000000; --sidebar-blur: none;
     --fill-selected: #7AB0FF; --fill-hover: rgba(255,255,255,.20);
     --text-primary: #FFFFFF; --text-secondary: #EDEDED; --text-tertiary: #D5D5D5;
     --separator: rgba(255,255,255,.60);
@@ -120,11 +124,8 @@ body {
 }
 svg { display: block; flex: none; }
 
-/* The wallpaper stand-in exists so backdrop-filter has something to blur. */
+/* Neutral window backdrop so transparent overlays never leak synthetic colour. */
 .backdrop {
   position: fixed; inset: 0; z-index: -1;
-  background:
-    radial-gradient(circle at 20% 30%, #7aa2f7 0%, transparent 45%),
-    radial-gradient(circle at 70% 60%, #bb9af7 0%, transparent 40%),
-    linear-gradient(160deg, #f7c873, #e06c75);
+  background: var(--bg-window);
 }

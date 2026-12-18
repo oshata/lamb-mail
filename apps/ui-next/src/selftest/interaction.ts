@@ -696,11 +696,14 @@ export const INTERACTION_CASES: readonly Case[] = [
     name: "settings dialog switches sections cleanly without horizontal overflow",
     required: true,
     run: async () => {
+      const reading = q(".reading");
+      if (!reading || getComputedStyle(reading).backgroundColor === "rgba(0, 0, 0, 0)") return false;
       const gear = q('.toolbar [aria-label="Settings"]');
       if (!gear) return false;
       try {
         click(gear);
         if (!(await until(() => !!q("#settings.settings-dialog")))) return false;
+        const h0 = q("#settings")!.getBoundingClientRect().height;
         const navs = () => qa("#settings .settings-nav-item");
         if (navs().length < 7) return false;
 
@@ -719,7 +722,8 @@ export const INTERACTION_CASES: readonly Case[] = [
 
         const rulesBtn = navs().find((el) => el.textContent?.includes("Rules"));
         const aiBtn = navs().find((el) => el.textContent?.includes("AI & MCP"));
-        if (!rulesBtn || !aiBtn) return false;
+        const updBtn = navs().find((el) => el.textContent?.includes("Updates"));
+        if (!rulesBtn || !aiBtn || !updBtn) return false;
 
         click(rulesBtn);
         if (
@@ -727,6 +731,7 @@ export const INTERACTION_CASES: readonly Case[] = [
         ) {
           return false;
         }
+        if (Math.abs(q("#settings")!.getBoundingClientRect().height - h0) >= 2) return false;
 
         click(aiBtn);
         if (
@@ -734,6 +739,15 @@ export const INTERACTION_CASES: readonly Case[] = [
         ) {
           return false;
         }
+        if (Math.abs(q("#settings")!.getBoundingClientRect().height - h0) >= 2) return false;
+
+        click(updBtn);
+        if (
+          !(await until(() => q("#settings .settings-heading")?.textContent?.trim() === "Updates"))
+        ) {
+          return false;
+        }
+        if (Math.abs(q("#settings")!.getBoundingClientRect().height - h0) >= 2) return false;
 
         const text = q("#settings")?.textContent ?? "";
         if (text.includes("\\$")) return false;
