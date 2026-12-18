@@ -341,7 +341,11 @@ mkdir -p "$DIST"
 OUT="$DIST/Lamb-Mail-${VERSION}-${ARCH}.AppImage"
 rm -f "$OUT"
 # ARCH is required by appimagetool when it cannot infer it.
-ARCH="$ARCH" appimagetool --comp zstd --no-appstream "$APPDIR" "$OUT"
+RUNTIME_ARGS=()
+if [ -f /opt/appimagetool/runtime ]; then
+  RUNTIME_ARGS=(--runtime-file /opt/appimagetool/runtime)
+fi
+ARCH="$ARCH" appimagetool --comp zstd --no-appstream "${RUNTIME_ARGS[@]}" "$APPDIR" "$OUT"
 chmod +x "$OUT"
 
 if command -v zsyncmake >/dev/null 2>&1; then

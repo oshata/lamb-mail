@@ -87,8 +87,9 @@ ENV PATH="/root/.cargo/bin:${PATH}"
 # no network. It is itself an AppImage; extract it so we never need FUSE.
 WORKDIR /opt/appimagetool
 COPY vendor/appimagetool-${APPIMAGE_ARCH}.AppImage ./appimagetool.AppImage
+COPY vendor/runtime-${APPIMAGE_ARCH} ./runtime
 RUN set -eux; \
-    chmod +x appimagetool.AppImage; \
+    chmod +x appimagetool.AppImage ./runtime; \
     ./appimagetool.AppImage --appimage-extract >/dev/null; \
     mv squashfs-root appimagetool.AppDir; \
     rm appimagetool.AppImage; \

@@ -36,6 +36,8 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
 
       - name: Vendor build tools
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash packaging/fetch-tools.sh
 
       - name: Build base image
@@ -108,6 +110,8 @@ jobs:
           restore-keys: cargo-aarch64-
 
       - name: Vendor aarch64 tools
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ARCH=aarch64 bash packaging/fetch-tools.sh
 
       - name: Build aarch64 base image & package
