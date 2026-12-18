@@ -58,6 +58,7 @@ interface Props {
  * agree, so if `default_port` ever changes, this is the second place.
  */
 const defaultPort = (sec: string) => (sec === "start_tls" ? "143" : "993");
+const defaultSmtpPort = (sec: string) => (sec === "start_tls" ? "587" : "465");
 
 export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
   const [email, setEmail] = useState("");
@@ -70,6 +71,10 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
   // ⚠ `implicit_tls` | `start_tls` — the tags `Security::tag` produces. Both
   // require TLS; neither is cleartext. See the note by the picker below.
   const [security, setSecurity] = useState("implicit_tls");
+  const [smtpHost, setSmtpHost] = useState("");
+  const [smtpPort, setSmtpPort] = useState("465");
+  const [smtpUsername, setSmtpUsername] = useState("");
+  const [smtpSecurity, setSmtpSecurity] = useState("implicit_tls");
   // ⚠⚠ WHICH FIELDS THE USER HAS ACTUALLY EDITED. An emptiness test cannot
   // tell "the user has typed nothing" from "we auto-filled a partial
   // suggestion a keystroke ago", and that difference is the whole bug this
@@ -124,11 +129,29 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
       if (!touched.port) {
         setPort(touched.security ? defaultPort(security) : String(s.port));
       }
+      if (!touched.smtpHost) setSmtpHost(s.smtpHost);
+      if (!touched.smtpUsername) setSmtpUsername(s.smtpUsername);
+      if (!touched.smtpSecurity) setSmtpSecurity(s.smtpSecurity);
+      if (!touched.smtpPort) {
+        setSmtpPort(touched.smtpSecurity ? defaultSmtpPort(smtpSecurity) : String(s.smtpPort));
+      }
     });
     return () => {
       live = false;
     };
-  }, [email, touched.host, touched.username, touched.port, touched.security, security]);
+  }, [
+    email,
+    touched.host,
+    touched.username,
+    touched.port,
+    touched.security,
+    security,
+    touched.smtpHost,
+    touched.smtpUsername,
+    touched.smtpPort,
+    touched.smtpSecurity,
+    smtpSecurity,
+  ]);
 
   /**
    * ⚠ Picking a transport moves the port WITH it, but only while the user has
@@ -139,6 +162,12 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
     setTouched((t) => ({ ...t, security: true }));
     setSecurity(v);
     if (!touched.port) setPort(defaultPort(v));
+  };
+
+  const chooseSmtpSecurity = (v: string) => {
+    setTouched((t) => ({ ...t, smtpSecurity: true }));
+    setSmtpSecurity(v);
+    if (!touched.smtpPort) setSmtpPort(defaultSmtpPort(v));
   };
 
   /**
@@ -169,6 +198,10 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
         // refuses anything but implicit TLS on an OAuth sign-in anyway, since
         // neither provider in its fixed table offers STARTTLS.
         security: suggestion?.security ?? "implicit_tls",
+        smtpHost: (suggestion?.smtpHost ?? smtpHost) || null,
+        smtpPort: suggestion?.smtpPort ?? (smtpPort.trim() ? Number(smtpPort) : null),
+        smtpUsername: (suggestion?.smtpUsername ?? smtpUsername) || null,
+        smtpSecurity: suggestion?.smtpSecurity ?? smtpSecurity,
       },
     });
     setBusy(false);
@@ -183,6 +216,9 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
   const submit = async () => {
     setBusy(true);
     setOutcome(undefined);
+    const activeSmtpHost = (manual ? smtpHost : (suggestion?.smtpHost ?? smtpHost)).trim();
+    const activeSmtpPort = manual ? smtpPort : String(suggestion?.smtpPort ?? smtpPort);
+    const activeSmtpUser = (manual ? smtpUsername : (suggestion?.smtpUsername ?? smtpUsername)).trim();
     const res = await callHost<SetupOutcome>("create_account", {
       request: {
         email,
@@ -194,6 +230,14 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
         // ⚠ Required by `SetupRequest`, deliberately not optional: the host
         // refuses a missing or unrecognised value rather than assuming one.
         security: manual ? security : (suggestion?.security ?? security),
+        smtpHost: activeSmtpHost || null,
+        smtpPort: activeSmtpHost && activeSmtpPort.trim() ? Number(activeSmtpPort) : null,
+        smtpUsername: activeSmtpHost && activeSmtpUser ? activeSmtpUser : null,
+        smtpSecurity: activeSmtpHost
+          ? manual
+            ? smtpSecurity
+            : (suggestion?.smtpSecurity ?? smtpSecurity)
+          : null,
       },
       password,
     });
@@ -222,14 +266,16 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
       {suggestion && !manual && (
         <p className="onboarding-note" data-method={suggestion.method}>
           {suggestion.method === "provider"
-            ? `Settings for ${suggestion.provider} — ${suggestion.host}:${suggestion.port}, signing in as ${suggestion.username}.`
+            ? suggestion.smtpHost
+              ? `Settings for ${suggestion.provider} — IMAP ${suggestion.host}:${suggestion.port} (${suggestion.username}), SMTP ${suggestion.smtpHost}:${suggestion.smtpPort} (${suggestion.smtpUsername}).`
+              : `Settings for ${suggestion.provider} — ${suggestion.host}:${suggestion.port}, signing in as ${suggestion.username}.`
             : suggestion.method === "well-known"
               ? // ⚠ A well-known host we RECOGNISE is not "no settings are
                 // published" — that sentence was shown for Gmail, which is the
                 // most recognisable provider there is. Caught on the rig.
                 suggestion.provider
-                ? `${suggestion.provider} — ${suggestion.host}:${suggestion.port}.`
-                : `No settings are published for this domain. Trying ${suggestion.host}:${suggestion.port} — correct it below if that is wrong.`
+                ? `${suggestion.provider} — ${suggestion.host}:${suggestion.port}, SMTP ${suggestion.smtpHost}:${suggestion.smtpPort}.`
+                : `No settings are published for this domain. Trying IMAP ${suggestion.host}:${suggestion.port} and SMTP ${suggestion.smtpHost}:${suggestion.smtpPort} — correct it below if that is wrong.`
               : "Enter your server settings below."}
         </p>
       )}
@@ -307,6 +353,21 @@ export function AddAccount({ onAdded, idPrefix = "ob" }: Props) {
           <label htmlFor={`${idPrefix}-username`}>Username</label>
           <input id={`${idPrefix}-username`} value={username}
                  onChange={(e) => edit("username", setUsername)(e.target.value)} />
+          <label htmlFor={`${idPrefix}-smtp-host`}>SMTP server</label>
+          <input id={`${idPrefix}-smtp-host`} value={smtpHost}
+                 onChange={(e) => edit("smtpHost", setSmtpHost)(e.target.value)} />
+          <label htmlFor={`${idPrefix}-smtp-security`}>SMTP security</label>
+          <select id={`${idPrefix}-smtp-security`} value={smtpSecurity}
+                  onChange={(e) => chooseSmtpSecurity(e.target.value)}>
+            <option value="implicit_tls">TLS — encrypted from the first byte</option>
+            <option value="start_tls">STARTTLS — upgrade before signing in</option>
+          </select>
+          <label htmlFor={`${idPrefix}-smtp-port`}>SMTP port</label>
+          <input id={`${idPrefix}-smtp-port`} value={smtpPort} inputMode="numeric"
+                 onChange={(e) => edit("smtpPort", setSmtpPort)(e.target.value)} />
+          <label htmlFor={`${idPrefix}-smtp-username`}>SMTP username</label>
+          <input id={`${idPrefix}-smtp-username`} value={smtpUsername}
+                 onChange={(e) => edit("smtpUsername", setSmtpUsername)(e.target.value)} />
           {/* ⚠⚠ THIS SAID "Connections always use TLS with certificate
               validation on. There is no setting for that." The first sentence
               is STILL TRUE and the second stopped being true above it.

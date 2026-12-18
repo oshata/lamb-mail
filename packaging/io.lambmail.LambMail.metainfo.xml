@@ -31,6 +31,12 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.1.1" date="2026-12-17">
+      <description>
+        <p>Configure outgoing SMTP submission automatically for iCloud (@icloud.com, @me.com, @mac.com),
+        Gmail, and Outlook.com accounts, plus manual SMTP fields during account setup.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-17">
       <description>
         <p>Initial 0.1.0 release: IMAP/SMTP mail client, rules, junk filter,

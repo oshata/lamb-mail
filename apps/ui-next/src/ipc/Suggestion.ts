@@ -47,4 +47,4 @@ provider: string | null,
  * one the sign-in and refresh paths use — so the UI cannot disagree with
  * the backend about which accounts are OAuth.
  */
-oauth: boolean, };
+oauth: boolean, smtpHost: string, smtpPort: number, smtpUsername: string, smtpSecurity: string, };

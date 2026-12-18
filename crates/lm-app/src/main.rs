@@ -3501,6 +3501,10 @@ async fn reconsent_account(
         // field here is read back rather than chosen. A literal would be a
         // second place deciding an account's transport.
         security: account.security.tag().into(),
+        smtp_host: None,
+        smtp_port: None,
+        smtp_username: None,
+        smtp_security: None,
     };
     tokio::task::spawn_blocking(move || {
         let outcome =

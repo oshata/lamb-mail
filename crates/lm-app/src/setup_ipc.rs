@@ -114,6 +114,10 @@ pub struct Suggestion {
     /// one the sign-in and refresh paths use — so the UI cannot disagree with
     /// the backend about which accounts are OAuth.
     pub oauth: bool,
+    pub smtp_host: String,
+    pub smtp_port: u16,
+    pub smtp_username: String,
+    pub smtp_security: String,
 }
 
 /// Resolve endpoints for an address without touching the network.
@@ -161,6 +165,10 @@ pub fn suggest(email: &str) -> Suggestion {
             port,
             username,
             security,
+            smtp_host,
+            smtp_port,
+            smtp_username,
+            smtp_security,
         } => Suggestion {
             username: username.apply(email),
             oauth: is_oauth(&host),
@@ -169,12 +177,20 @@ pub fn suggest(email: &str) -> Suggestion {
             security: security.tag().into(),
             method,
             provider: Some(name.to_string()),
+            smtp_host,
+            smtp_port,
+            smtp_username: smtp_username.apply(email),
+            smtp_security: smtp_security.tag().into(),
         },
         Resolved::WellKnown {
             host,
             port,
             username,
             security,
+            smtp_host,
+            smtp_port,
+            smtp_username,
+            smtp_security,
         } => Suggestion {
             username: username.apply(email),
             oauth: is_oauth(&host),
@@ -185,6 +201,10 @@ pub fn suggest(email: &str) -> Suggestion {
             port,
             security: security.tag().into(),
             method,
+            smtp_host,
+            smtp_port,
+            smtp_username: smtp_username.apply(email),
+            smtp_security: smtp_security.tag().into(),
         },
         // ⚠ Manual is the one arm with nothing to read: `Resolved::Manual`
         // carries no endpoint at all, so this literal is a DEFAULT OFFER rather
@@ -201,6 +221,10 @@ pub fn suggest(email: &str) -> Suggestion {
             // ⚠ An unresolved address is never OAuth: there is no host to look
             // up, and guessing from the domain is the disagreement above.
             oauth: false,
+            smtp_host: String::new(),
+            smtp_port: 465,
+            smtp_username: UsernameForm::FullAddress.apply(email),
+            smtp_security: lm_sync::account::Security::ImplicitTls.tag().into(),
         },
     }
 }
@@ -259,6 +283,58 @@ pub struct SetupRequest {
     ///
     /// ⚠ An unrecognised VALUE refuses too — see [`create_blocking`].
     pub security: String,
+    #[serde(default)]
+    pub smtp_host: Option<String>,
+    #[serde(default)]
+    pub smtp_port: Option<u16>,
+    #[serde(default)]
+    pub smtp_username: Option<String>,
+    #[serde(default)]
+    pub smtp_security: Option<String>,
+}
+
+/// Parse optional outgoing SMTP submission settings from [`SetupRequest`].
+///
+/// An absent or blank `smtp_host` yields `Ok(None)`; if a host is supplied, its
+/// `smtp_security` must parse strictly (`implicit_tls` or `start_tls`) rather
+/// than guessing a transport.
+pub(crate) fn parse_submission(
+    req: &SetupRequest,
+) -> Result<Option<lm_sync::setup::NewSubmission>, SetupOutcome> {
+    let Some(raw_host) = &req.smtp_host else {
+        return Ok(None);
+    };
+    let host = raw_host.trim().to_string();
+    if host.is_empty() {
+        return Ok(None);
+    }
+    let raw_sec = req.smtp_security.as_deref().unwrap_or("");
+    let security =
+        lm_sync::account::Security::parse(raw_sec).ok_or_else(|| SetupOutcome::Failed {
+            detail: format!(
+                "unknown SMTP connection security {raw_sec:?} — expected implicit_tls or start_tls"
+            ),
+        })?;
+    let port = match req.smtp_port {
+        Some(0) => {
+            return Err(SetupOutcome::Failed {
+                detail: "SMTP port 0 is not a port".into(),
+            })
+        }
+        Some(p) => p,
+        None => security.default_submission_port(),
+    };
+    let username = req
+        .smtp_username
+        .clone()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| req.email.clone());
+    Ok(Some(lm_sync::setup::NewSubmission {
+        host,
+        port,
+        security,
+        username,
+    }))
 }
 
 /// The blocking half. Runs on a `spawn_blocking` thread — see the module docs
@@ -298,6 +374,11 @@ pub fn create_blocking(
         .filter(|u| !u.trim().is_empty())
         .unwrap_or_else(|| form.apply(&req.email));
 
+    let submission = match parse_submission(req) {
+        Ok(s) => s,
+        Err(outcome) => return outcome,
+    };
+
     let new = lm_sync::setup::NewAccount {
         email: req.email.clone(),
         username,
@@ -318,6 +399,7 @@ pub fn create_blocking(
                 .filter(|m| !m.trim().is_empty())
                 .unwrap_or_else(|| "INBOX".into())],
         },
+        submission,
     };
 
     // ⚠⚠ VERIFY BEFORE WRITING. An account saved with a wrong password does not
@@ -500,6 +582,10 @@ mod tests {
         assert_eq!(s.username, "johnappleseed");
         assert_eq!(s.method, "provider");
         assert_eq!(s.provider.as_deref(), Some("iCloud"));
+        assert_eq!(s.smtp_host, "smtp.mail.me.com");
+        assert_eq!(s.smtp_port, 587);
+        assert_eq!(s.smtp_security, "start_tls");
+        assert_eq!(s.smtp_username, "johnappleseed@icloud.com");
     }
 
     #[test]
@@ -509,6 +595,10 @@ mod tests {
         assert_eq!(s.username, "someone@example.com");
         assert_eq!(s.method, "well-known");
         assert_eq!(s.provider, None);
+        assert_eq!(s.smtp_host, "smtp.example.com");
+        assert_eq!(s.smtp_port, 465);
+        assert_eq!(s.smtp_security, "implicit_tls");
+        assert_eq!(s.smtp_username, "someone@example.com");
     }
 
     #[test]
@@ -594,6 +684,10 @@ mod tests {
                 username: None,
                 mailbox: None,
                 security: bogus.into(),
+                smtp_host: None,
+                smtp_port: None,
+                smtp_username: None,
+                smtp_security: None,
             };
             let out = create_blocking(&w, &req, lm_secrets::Secret::new(b"pw".to_vec()), 0);
             match out {
@@ -620,6 +714,10 @@ mod tests {
                 username: None,
                 mailbox: None,
                 security: good.into(),
+                smtp_host: None,
+                smtp_port: None,
+                smtp_username: None,
+                smtp_security: None,
             };
             let out = create_blocking(&w, &req, lm_secrets::Secret::new(b"pw".to_vec()), 0);
             if let SetupOutcome::Failed { detail } = &out {
@@ -628,6 +726,35 @@ mod tests {
                     "{good:?} should have parsed, but the parse refused it: {detail}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn an_unknown_smtp_security_token_is_refused_by_name() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = lm_store::Store::open(dir.path().join("s.db")).expect("store");
+        let task = store.into_writer(8);
+        let w = task.handle();
+        let req = SetupRequest {
+            email: "someone@me.com".into(),
+            display_name: None,
+            host: "imap.mail.me.com".into(),
+            port: 993,
+            username: Some("someone".into()),
+            mailbox: None,
+            security: "implicit_tls".into(),
+            smtp_host: Some("smtp.mail.me.com".into()),
+            smtp_port: Some(587),
+            smtp_username: Some("someone@me.com".into()),
+            smtp_security: Some("cleartext".into()),
+        };
+        let out = create_blocking(&w, &req, lm_secrets::Secret::new(b"pw".to_vec()), 0);
+        match out {
+            SetupOutcome::Failed { detail } => assert!(
+                detail.contains("unknown SMTP connection security"),
+                "wrong error message: {detail}"
+            ),
+            other => panic!("expected refusal, got {other:?}"),
         }
     }
 

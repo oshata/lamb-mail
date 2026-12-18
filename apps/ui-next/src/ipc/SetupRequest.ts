@@ -22,4 +22,4 @@ export type SetupRequest = { email: string, displayName: string | null, host: st
  *
  * ⚠ An unrecognised VALUE refuses too — see [`create_blocking`].
  */
-security: string, };
+security: string, smtpHost: string | null, smtpPort: number | null, smtpUsername: string | null, smtpSecurity: string | null, };

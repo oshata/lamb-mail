@@ -54,6 +54,10 @@ pub struct Provider {
     /// not, and finding that out from a user's bug report would have been
     /// expensive.
     pub username: UsernameForm,
+    pub smtp_host: &'static str,
+    pub smtp_port: u16,
+    pub smtp_security: Security,
+    pub smtp_username: UsernameForm,
     /// Where these values came from. See the type docs.
     pub source: Source,
 }
@@ -134,15 +138,49 @@ pub enum Source {
 /// here in prose and **not** in the struct: there is no `lm-smtp`, so a field
 /// nothing reads is 06 §3's empty-tables rule in a different costume.
 /// ⚠ iCloud does **not** support POP, per the same article.
-pub const PROVIDERS: &[Provider] = &[Provider {
-    name: "iCloud",
-    domains: &["icloud.com", "me.com", "mac.com"],
-    imap_host: "imap.mail.me.com",
-    imap_port: 993,
-    security: Security::ImplicitTls,
-    username: UsernameForm::LocalPart,
-    source: Source::Documented("https://support.apple.com/en-us/102525"),
-}];
+pub const PROVIDERS: &[Provider] = &[
+    Provider {
+        name: "iCloud",
+        domains: &["icloud.com", "me.com", "mac.com"],
+        imap_host: "imap.mail.me.com",
+        imap_port: 993,
+        security: Security::ImplicitTls,
+        username: UsernameForm::LocalPart,
+        smtp_host: "smtp.mail.me.com",
+        smtp_port: 587,
+        smtp_security: Security::StartTls,
+        smtp_username: UsernameForm::FullAddress,
+        source: Source::Documented("https://support.apple.com/en-us/102525"),
+    },
+    Provider {
+        name: "Google",
+        domains: &["gmail.com", "googlemail.com"],
+        imap_host: "imap.gmail.com",
+        imap_port: 993,
+        security: Security::ImplicitTls,
+        username: UsernameForm::FullAddress,
+        smtp_host: "smtp.gmail.com",
+        smtp_port: 465,
+        smtp_security: Security::ImplicitTls,
+        smtp_username: UsernameForm::FullAddress,
+        source: Source::Documented("https://support.google.com/mail/answer/7126229"),
+    },
+    Provider {
+        name: "Outlook.com",
+        domains: &["outlook.com", "hotmail.com", "live.com", "msn.com"],
+        imap_host: "outlook.office365.com",
+        imap_port: 993,
+        security: Security::ImplicitTls,
+        username: UsernameForm::FullAddress,
+        smtp_host: "smtp.office365.com",
+        smtp_port: 587,
+        smtp_security: Security::StartTls,
+        smtp_username: UsernameForm::FullAddress,
+        source: Source::Documented(
+            "https://support.microsoft.com/en-us/office/pop-imap-and-smtp-settings-for-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040",
+        ),
+    },
+];
 
 /// RFC 8314's recommendation: implicit TLS on 993, no cleartext fallback.
 ///
@@ -151,6 +189,9 @@ pub const PROVIDERS: &[Provider] = &[Provider {
 /// convention rather than a standard, so it is offered as a **suggestion the
 /// user can overwrite**, never applied silently.
 pub const WELL_KNOWN_IMAPS_PORT: u16 = 993;
+
+/// RFC 8314 §3.3's recommendation for outgoing submission: implicit TLS on 465.
+pub const WELL_KNOWN_SUBMISSIONS_PORT: u16 = 465;
 
 /// Which tier produced a suggestion — FR-1.2: *"show which method succeeded"*.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,9 +203,13 @@ pub enum Resolved {
         port: u16,
         security: Security,
         username: UsernameForm,
+        smtp_host: String,
+        smtp_port: u16,
+        smtp_security: Security,
+        smtp_username: UsernameForm,
     },
-    /// RFC 8314: `imap.<domain>` on 993, implicit TLS. ⚠ A convention, not a
-    /// fact about the server — the user must be able to correct it.
+    /// RFC 8314: `imap.<domain>` on 993 / `smtp.<domain>` on 465, implicit TLS.
+    /// ⚠ A convention, not a fact about the server — the user must be able to correct it.
     WellKnown {
         host: String,
         port: u16,
@@ -173,6 +218,10 @@ pub enum Resolved {
         /// guessing anything cleverer, and guessing the local part would break
         /// every ordinary provider.
         username: UsernameForm,
+        smtp_host: String,
+        smtp_port: u16,
+        smtp_security: Security,
+        smtp_username: UsernameForm,
     },
     /// Nothing could be suggested; 03 §14's "Set up manually" is the answer.
     Manual,
@@ -225,6 +274,10 @@ pub fn lookup(email: &str) -> Resolved {
                     port: p.imap_port,
                     security: p.security,
                     username: p.username,
+                    smtp_host: p.smtp_host.to_string(),
+                    smtp_port: p.smtp_port,
+                    smtp_security: p.smtp_security,
+                    smtp_username: p.smtp_username,
                 };
             }
             // ⚠ Falls through to the well-known tier rather than failing. An
@@ -238,7 +291,20 @@ pub fn lookup(email: &str) -> Resolved {
         port: WELL_KNOWN_IMAPS_PORT,
         security: Security::ImplicitTls,
         username: UsernameForm::FullAddress,
+        smtp_host: format!("smtp.{domain}"),
+        smtp_port: WELL_KNOWN_SUBMISSIONS_PORT,
+        smtp_security: Security::ImplicitTls,
+        smtp_username: UsernameForm::FullAddress,
     }
+}
+
+/// Optional outgoing SMTP configuration for a new account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSubmission {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
+    pub username: String,
 }
 
 /// What the caller wants created. ⚠ No password here — see [`add_account`].
@@ -254,6 +320,7 @@ pub struct NewAccount {
     pub port: u16,
     pub security: Security,
     pub policy: SyncPolicy,
+    pub submission: Option<NewSubmission>,
 }
 
 /// Why an account could not be created.
@@ -343,6 +410,16 @@ pub fn add_account(
     if req.port == 0 {
         return Err(SetupError::BadEndpoint("port 0 is not a port".into()));
     }
+    if let Some(sub) = &req.submission {
+        if sub.host.trim().is_empty() {
+            return Err(SetupError::BadEndpoint(
+                "the submission endpoint names no host".into(),
+            ));
+        }
+        if sub.port == 0 {
+            return Err(SetupError::BadEndpoint("SMTP port 0 is not a port".into()));
+        }
+    }
 
     let existing: i64 = conn
         .query_row(
@@ -365,12 +442,23 @@ pub fn add_account(
     secrets.put(&handle, &record).map_err(SetupError::Secrets)?;
 
     // 2. Then the row; on failure, take the credential back out.
+    let sub_json = match &req.submission {
+        Some(sub) => format!(
+            r#","submission":{{"host":{},"port":{},"security":{},"username":{}}}"#,
+            json_string(&sub.host),
+            sub.port,
+            json_string(sub.security.tag()),
+            json_string(&sub.username)
+        ),
+        None => String::new(),
+    };
     let proto = format!(
-        r#"{{"imap":{{"host":{},"port":{},"security":{},"username":{}}}}}"#,
+        r#"{{"imap":{{"host":{},"port":{},"security":{},"username":{}}}{}}}"#,
         json_string(&req.host),
         req.port,
         json_string(req.security.tag()),
-        json_string(&req.username)
+        json_string(&req.username),
+        sub_json
     );
     let policy = serde_json::to_string(&req.policy)
         .map_err(|e| SetupError::Sql(format!("sync_policy: {e}")))?;
@@ -736,6 +824,7 @@ mod tests {
                 interval_secs: 300,
                 watched: vec!["INBOX".into()],
             },
+            submission: None,
         }
     }
 
@@ -800,12 +889,20 @@ mod tests {
                     port,
                     security,
                     username,
+                    smtp_host,
+                    smtp_port,
+                    smtp_security,
+                    smtp_username,
                 } => {
                     assert_eq!(name, "iCloud");
                     assert_eq!(host, "imap.mail.me.com");
                     assert_eq!(port, 993);
                     assert_eq!(security, Security::ImplicitTls);
                     assert_eq!(username, UsernameForm::LocalPart);
+                    assert_eq!(smtp_host, "smtp.mail.me.com");
+                    assert_eq!(smtp_port, 587);
+                    assert_eq!(smtp_security, Security::StartTls);
+                    assert_eq!(smtp_username, UsernameForm::FullAddress);
                 }
                 other => panic!("{d} resolved to {other:?}"),
             }
@@ -860,6 +957,37 @@ mod tests {
     }
 
     #[test]
+    fn icloud_setup_round_trips_imap_and_smtp_with_distinct_usernames() {
+        let c = store();
+        let s = FakeStore::default();
+        let mut r = req("johnappleseed@me.com", "imap.mail.me.com");
+        r.username = UsernameForm::LocalPart.apply(&r.email);
+        r.submission = Some(NewSubmission {
+            host: "smtp.mail.me.com".into(),
+            port: 587,
+            security: Security::StartTls,
+            username: UsernameForm::FullAddress.apply(&r.email),
+        });
+        let id = add_account(
+            &c,
+            &s,
+            &r,
+            pw_from(lm_secrets::Secret::new(b"app-pw".to_vec())),
+            1_787_000_000,
+        )
+        .unwrap();
+        let a = load_one(&c, id).unwrap();
+        assert_eq!(a.username, "johnappleseed");
+        let sub = crate::account::Submission::load(&c, id)
+            .unwrap()
+            .expect("submission must be saved");
+        assert_eq!(sub.host, "smtp.mail.me.com");
+        assert_eq!(sub.port, 587);
+        assert_eq!(sub.security, Security::StartTls);
+        assert_eq!(sub.username, "johnappleseed@me.com");
+    }
+
+    #[test]
     fn an_account_row_without_a_username_field_still_loads() {
         // ⚠ Rows written before this field existed must keep working: absent
         // means "use the address". A migration is not available for a JSON
@@ -885,11 +1013,19 @@ mod tests {
                 port,
                 security,
                 username,
+                smtp_host,
+                smtp_port,
+                smtp_security,
+                smtp_username,
             } => {
                 assert_eq!(username, UsernameForm::FullAddress);
                 assert_eq!(host, "imap.example.com");
                 assert_eq!(port, 993);
                 assert_eq!(security, Security::ImplicitTls);
+                assert_eq!(smtp_host, "smtp.example.com");
+                assert_eq!(smtp_port, 465);
+                assert_eq!(smtp_security, Security::ImplicitTls);
+                assert_eq!(smtp_username, UsernameForm::FullAddress);
             }
             other => panic!("got {other:?}"),
         }
@@ -908,6 +1044,10 @@ mod tests {
             imap_port: 0,
             security: Security::ImplicitTls,
             username: UsernameForm::FullAddress,
+            smtp_host: "",
+            smtp_port: 0,
+            smtp_security: Security::ImplicitTls,
+            smtp_username: UsernameForm::FullAddress,
             source: Source::Unverified,
         };
         assert!(matches!(placeholder.source, Source::Unverified));
@@ -939,12 +1079,20 @@ mod tests {
                 port: 1,
                 security: Security::ImplicitTls,
                 username: UsernameForm::FullAddress,
+                smtp_host: "s".into(),
+                smtp_port: 465,
+                smtp_security: Security::ImplicitTls,
+                smtp_username: UsernameForm::FullAddress,
             },
             Resolved::WellKnown {
                 host: "h".into(),
                 port: 1,
                 security: Security::ImplicitTls,
                 username: UsernameForm::FullAddress,
+                smtp_host: "s".into(),
+                smtp_port: 465,
+                smtp_security: Security::ImplicitTls,
+                smtp_username: UsernameForm::FullAddress,
             },
             Resolved::Manual,
         ];

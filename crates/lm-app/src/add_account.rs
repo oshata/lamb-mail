@@ -38,6 +38,10 @@ pub struct Args {
     pub mailbox: String,
     pub username: Option<String>,
     pub verify: bool,
+    pub smtp_host: Option<String>,
+    pub smtp_port: Option<u16>,
+    pub smtp_security: Option<String>,
+    pub smtp_username: Option<String>,
     /// 06 §3.1's `sync_policy.interval_secs`.
     ///
     /// ⚠ A flag because `packaging/engine-live.sh` has to observe a SECOND,
@@ -61,6 +65,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         mailbox: "INBOX".into(),
         username: None,
         verify: true,
+        smtp_host: None,
+        smtp_port: None,
+        smtp_security: None,
+        smtp_username: None,
         interval_secs: 300,
     };
     let i = args
@@ -92,6 +100,38 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--username" => {
                 out.username = Some(args.get(j + 1).cloned().ok_or("--username needs a value")?);
+                j += 2;
+            }
+            "--smtp-host" => {
+                out.smtp_host = Some(
+                    args.get(j + 1)
+                        .cloned()
+                        .ok_or("--smtp-host needs a value")?,
+                );
+                j += 2;
+            }
+            "--smtp-port" => {
+                let v = args.get(j + 1).ok_or("--smtp-port needs a value")?;
+                out.smtp_port = Some(
+                    v.parse()
+                        .map_err(|_| format!("{v:?} is not an SMTP port"))?,
+                );
+                j += 2;
+            }
+            "--smtp-security" => {
+                out.smtp_security = Some(
+                    args.get(j + 1)
+                        .cloned()
+                        .ok_or("--smtp-security needs a value")?,
+                );
+                j += 2;
+            }
+            "--smtp-username" => {
+                out.smtp_username = Some(
+                    args.get(j + 1)
+                        .cloned()
+                        .ok_or("--smtp-username needs a value")?,
+                );
                 j += 2;
             }
             "--mailbox" => {
@@ -129,27 +169,49 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
 /// Create the account. Returns the line to print.
 pub fn run(args: &Args, store_path: &std::path::Path, now: i64) -> Result<String, String> {
     let resolved = lm_sync::setup::lookup(&args.email);
-    let (mut host, mut port, security, form) = match &resolved {
-        lm_sync::setup::Resolved::Provider {
-            host,
-            port,
-            security,
-            username,
-            ..
-        }
-        | lm_sync::setup::Resolved::WellKnown {
-            host,
-            port,
-            security,
-            username,
-        } => (host.clone(), *port, *security, *username),
-        lm_sync::setup::Resolved::Manual => (
-            String::new(),
-            0,
-            lm_sync::account::Security::ImplicitTls,
-            lm_sync::setup::UsernameForm::FullAddress,
-        ),
-    };
+    let (mut host, mut port, security, form, sub_host, sub_port, sub_security, sub_form) =
+        match &resolved {
+            lm_sync::setup::Resolved::Provider {
+                host,
+                port,
+                security,
+                username,
+                smtp_host,
+                smtp_port,
+                smtp_security,
+                smtp_username,
+                ..
+            }
+            | lm_sync::setup::Resolved::WellKnown {
+                host,
+                port,
+                security,
+                username,
+                smtp_host,
+                smtp_port,
+                smtp_security,
+                smtp_username,
+            } => (
+                host.clone(),
+                *port,
+                *security,
+                *username,
+                smtp_host.clone(),
+                *smtp_port,
+                *smtp_security,
+                *smtp_username,
+            ),
+            lm_sync::setup::Resolved::Manual => (
+                String::new(),
+                0,
+                lm_sync::account::Security::ImplicitTls,
+                lm_sync::setup::UsernameForm::FullAddress,
+                String::new(),
+                465,
+                lm_sync::account::Security::ImplicitTls,
+                lm_sync::setup::UsernameForm::FullAddress,
+            ),
+        };
     if let Some(h) = &args.host {
         host = h.clone();
     }
@@ -180,6 +242,36 @@ pub fn run(args: &Args, store_path: &std::path::Path, now: i64) -> Result<String
         .clone()
         .unwrap_or_else(|| form.apply(&args.email));
 
+    let effective_smtp_host = args
+        .smtp_host
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(sub_host);
+    let submission = if effective_smtp_host.trim().is_empty() {
+        None
+    } else {
+        let smtp_sec = match &args.smtp_security {
+            Some(raw) => lm_sync::account::Security::parse(raw)
+                .ok_or_else(|| format!("unknown --smtp-security {raw:?}"))?,
+            None => sub_security,
+        };
+        let smtp_port = args.smtp_port.unwrap_or(sub_port);
+        if smtp_port == 0 {
+            return Err("SMTP port 0 is not a port".into());
+        }
+        let smtp_user = args
+            .smtp_username
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| sub_form.apply(&args.email));
+        Some(lm_sync::setup::NewSubmission {
+            host: effective_smtp_host,
+            port: smtp_port,
+            security: smtp_sec,
+            username: smtp_user,
+        })
+    };
+
     let req = lm_sync::setup::NewAccount {
         email: args.email.clone(),
         username: username.clone(),
@@ -195,6 +287,7 @@ pub fn run(args: &Args, store_path: &std::path::Path, now: i64) -> Result<String
             interval_secs: args.interval_secs,
             watched: vec![args.mailbox.clone()],
         },
+        submission,
     };
 
     // ⚠⚠ VERIFY BEFORE WRITING, and this is a decision rather than a default.

@@ -425,6 +425,24 @@ fn store_account(
         .clone()
         .filter(|u| !u.trim().is_empty())
         .unwrap_or_else(|| req.email.clone());
+    let submission = match crate::setup_ipc::parse_submission(req) {
+        Ok(Some(sub)) => Some(sub),
+        Ok(None) => lm_oauth::providers::for_imap_host(&req.host).map(|kind| match kind {
+            lm_oauth::providers::Kind::Google => lm_sync::setup::NewSubmission {
+                host: "smtp.gmail.com".into(),
+                port: 465,
+                security: lm_sync::account::Security::ImplicitTls,
+                username: req.email.clone(),
+            },
+            lm_oauth::providers::Kind::Microsoft => lm_sync::setup::NewSubmission {
+                host: "smtp.office365.com".into(),
+                port: 587,
+                security: lm_sync::account::Security::StartTls,
+                username: req.email.clone(),
+            },
+        }),
+        Err(outcome) => return outcome,
+    };
     let new = lm_sync::setup::NewAccount {
         email: req.email.clone(),
         username,
@@ -450,6 +468,7 @@ fn store_account(
                 .filter(|m| !m.trim().is_empty())
                 .unwrap_or_else(|| "INBOX".into())],
         },
+        submission,
     };
     let secrets = match lm_sync::driver::KeyringCredentials::open() {
         Ok(s) => s,
@@ -552,6 +571,10 @@ mod tests {
             display_name: None,
             mailbox: None,
             security: "implicit_tls".into(),
+            smtp_host: None,
+            smtp_port: None,
+            smtp_username: None,
+            smtp_security: None,
         }
     }
 
