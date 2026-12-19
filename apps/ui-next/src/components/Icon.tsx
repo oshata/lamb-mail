@@ -37,6 +37,11 @@ const PATHS = {
   drafts: "M3.2 2.5h6.6l3 3v8H3.2zM9.8 2.5v3h3M5.5 8h5M5.5 10.6h3.4",
   junk: "M5.5 2.5h5l3 3v5l-3 3h-5l-3-3v-5zM8 5.4v3.2M8 10.7h.01",
   folder: "M2.2 4.2h4.2l1.4 1.5h6v7.3H2.2z",
+  smile: "M8 2.2a5.8 5.8 0 100 11.6 5.8 5.8 0 000-11.6zM6 6.7h.01M10 6.7h.01M5.6 9.6a2.8 2.8 0 004.8 0",
+  sliders: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11M5.5 3.1v2.8M10.5 6.6v2.8M7 10.1v2.8",
+  link: "M6.6 9.4l2.8-2.8M5.2 7.2L3.6 8.8a2.3 2.3 0 003.3 3.3l1.6-1.6M10.8 8.8l1.6-1.6a2.3 2.3 0 00-3.3-3.3L7.5 5.5",
+  listBulleted: "M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.8 4.5h.01M2.8 8h.01M2.8 11.5h.01",
+  listNumbered: "M6 4.5h7.5M6 8h7.5M6 11.5h7.5M2.6 4.5h1.2M2.6 8h1.2M2.6 11.5h1.2",
 } as const;
 
 export type IconName = keyof typeof PATHS;

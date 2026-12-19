@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.2.6" date="2026-12-18">
+      <description>
+        <p>Redesign the Compose toolbar with upper-left Send, Send Later/delay timer (plus per-message recall delay), Aa text formatting toggle with a full-featured drop-down formatting bar below Subject, Attachment, Emoji Center, Message Settings (Cc, Bcc, Reply-To, Priority, and Meeting invite .ics attachments), and AI Draft Assistant button.</p>
+      </description>
+    </release>
     <release version="0.2.5" date="2026-12-18">
       <description>
         <p>Remove the local-first tagline, switch defaults to Green accent and Neutral window tint, add an explicit AI Assistant enable/disable toggle in Settings → General that hides the toolbar Assistant button when off, and upgrade Calendar Year view to 12 monthly mini-calendars with coloured event indicator dots.</p>

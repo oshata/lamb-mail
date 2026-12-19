@@ -2233,7 +2233,7 @@ export function App() {
             aria-label="About Lamb Mail"
           >
             <h2>Lamb Mail</h2>
-            <p className="about-ver">Version 0.2.5</p>
+            <p className="about-ver">Version 0.2.6</p>
             <p className="about-desc">
               Desktop email, calendar, and contacts for Linux.
             </p>

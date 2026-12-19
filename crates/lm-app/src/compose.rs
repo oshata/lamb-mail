@@ -92,6 +92,8 @@ pub struct ComposeDraft {
     pub attachments: Vec<Attachment>,
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,
+    pub reply_to: Option<String>,
+    pub priority: Option<String>,
 }
 
 const B64_ALPHA: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -295,6 +297,26 @@ pub fn build_full_message(draft: &ComposeDraft, unix: i64, nonce: &str) -> Vec<u
         message_id(&draft.from, unix, nonce),
     ));
 
+    if let Some(rt) = draft
+        .reply_to
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        head.push_str(&format!("Reply-To: {}\r\n", lm_mime::encode_word(rt)));
+    }
+
+    match draft
+        .priority
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("high") => head.push_str("X-Priority: 1\r\nImportance: High\r\n"),
+        Some("low") => head.push_str("X-Priority: 5\r\nImportance: Low\r\n"),
+        _ => {}
+    }
+
     if let Some(irt) = draft.in_reply_to.as_deref().and_then(clean_msg_id) {
         head.push_str(&format!("In-Reply-To: {irt}\r\n"));
     }
@@ -421,6 +443,8 @@ pub fn build_message(
             attachments: Vec::new(),
             in_reply_to: None,
             references: Vec::new(),
+            reply_to: None,
+            priority: None,
         },
         unix,
         nonce,
@@ -1412,5 +1436,58 @@ mod tests {
 
         set_account_signature(conn, 1, "   ").expect("clear sig");
         assert_eq!(get_account_signature(conn, 1).expect("cleared"), None);
+    }
+
+    #[test]
+    fn reply_to_and_priority_headers_are_encoded_and_emitted() {
+        let high = build_full_message(
+            &ComposeDraft {
+                from: "me@e.test".into(),
+                to: vec!["you@e.test".into()],
+                subject: "Urgent".into(),
+                body: "Hi".into(),
+                reply_to: Some("reply@e.test\r\nBcc: evil@e.test".into()),
+                priority: Some("high".into()),
+                ..ComposeDraft::default()
+            },
+            1_788_000_000,
+            "hdr1",
+        );
+        let high_s = String::from_utf8_lossy(&high);
+        assert!(high_s.contains("Reply-To: "));
+        assert!(!high_s.contains("\r\nBcc: evil@e.test"));
+        assert!(high_s.contains("X-Priority: 1\r\nImportance: High\r\n"));
+
+        let low = build_full_message(
+            &ComposeDraft {
+                from: "me@e.test".into(),
+                to: vec!["you@e.test".into()],
+                subject: "FYI".into(),
+                body: "Low".into(),
+                priority: Some("low".into()),
+                ..ComposeDraft::default()
+            },
+            1_788_000_000,
+            "hdr2",
+        );
+        let low_s = String::from_utf8_lossy(&low);
+        assert!(low_s.contains("X-Priority: 5\r\nImportance: Low\r\n"));
+        assert!(!low_s.contains("Reply-To:"));
+
+        let normal = build_full_message(
+            &ComposeDraft {
+                from: "me@e.test".into(),
+                to: vec!["you@e.test".into()],
+                subject: "Normal".into(),
+                body: "Hello".into(),
+                priority: Some("normal".into()),
+                ..ComposeDraft::default()
+            },
+            1_788_000_000,
+            "hdr3",
+        );
+        let normal_s = String::from_utf8_lossy(&normal);
+        assert!(!normal_s.contains("X-Priority:"));
+        assert!(!normal_s.contains("Importance:"));
     }
 }

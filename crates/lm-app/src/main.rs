@@ -1983,6 +1983,8 @@ async fn compose_and_queue(
     references: Option<Vec<String>>,
     hold_secs: Option<u32>,
     send_at: Option<i64>,
+    reply_to: Option<String>,
+    priority: Option<String>,
 ) -> Result<i64, String> {
     let clean = |list: Vec<String>| -> Vec<String> {
         list.into_iter()
@@ -2042,6 +2044,8 @@ async fn compose_and_queue(
             attachments: decoded_attachments,
             in_reply_to,
             references: references.unwrap_or_default(),
+            reply_to,
+            priority,
         },
         effective_date,
         &nonce[..16],
@@ -2198,6 +2202,8 @@ async fn save_draft(
                     in_reply_to,
                     references,
                     attachments: Vec::new(),
+                    reply_to: None,
+                    priority: None,
                 };
                 if let Some((_, mb_id)) =
                     compose::enqueue_draft_remote_sync(conn, id, account_id, &draft, now)?

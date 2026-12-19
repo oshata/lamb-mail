@@ -22,7 +22,7 @@ modules:
       - install -Dm644 icon.png /app/share/icons/hicolor/256x256/apps/io.lambmail.LambMail.png
     sources:
       - type: file
-        path: dist/Lamb-Mail-0.2.5-x86_64.AppImage
+        path: dist/Lamb-Mail-0.2.6-x86_64.AppImage
         dest-filename: lm-mail
       - type: file
         path: io.lambmail.LambMail.metainfo.xml

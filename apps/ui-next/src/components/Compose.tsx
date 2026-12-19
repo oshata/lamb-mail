@@ -3,7 +3,7 @@ import { Icon } from "./Icon";
 import { WindowControls, type WinAction } from "./WindowControls";
 import { buttonLayout, callHost, modifierDefault, windowCommand } from "../lib/host";
 import { matchShortcut } from "../lib/shortcuts";
-import { formatHoldDuration, getUndoHoldSecs } from "../lib/prefs";
+import { formatHoldDuration, getAiEnabledPref, getUndoHoldSecs } from "../lib/prefs";
 import { evaluateComposeSafety } from "../lib/composeSafety";
 import { suggestRecipients } from "../lib/store";
 import type { AccountStatus } from "../ipc/AccountStatus";
@@ -27,7 +27,12 @@ interface DraftSnapshot {
   readonly recipients: readonly Recipient[];
   readonly cc: readonly Recipient[];
   readonly bcc: readonly Recipient[];
-  readonly showCcBcc: boolean;
+  readonly showCc: boolean;
+  readonly showBcc: boolean;
+  readonly showReplyTo: boolean;
+  readonly replyTo: string;
+  readonly showPriority: boolean;
+  readonly priority: "normal" | "high" | "low";
   readonly subject: string;
   readonly html: string;
   readonly text: string;
@@ -35,6 +40,123 @@ interface DraftSnapshot {
   readonly attachments: readonly AttachedFile[];
   readonly inReplyTo: string | null;
   readonly references: readonly string[];
+}
+
+const EMOJI_CATEGORIES: readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly items: readonly string[];
+}[] = [
+  {
+    id: "smileys",
+    label: "Smileys",
+    items: [
+      "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "😉",
+      "😊", "😇", "🥰", "😍", "🤩", "😘", "😋", "😛", "😜", "🤔",
+      "🤫", "🤭", "🤨", "😐", "😑", "😶", "😏", "😒", "🙄", "😬",
+      "😌", "😴", "😔", "😕", "🙁", "😮", "😲", "😳", "🥺", "😢",
+      "😭", "😤", "😠", "🤯", "🥳", "😎", "🤓", "🧐", "🤗", "🫠",
+    ],
+  },
+  {
+    id: "gestures",
+    label: "Gestures",
+    items: [
+      "👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "🤙", "👏", "🙌",
+      "👐", "🤝", "🙏", "👋", "🤚", "✋", "🖐️", "💪", "🫶", "☝️",
+      "👆", "👇", "👈", "👉", "🫡", "✍️", "👀", "🧠", "🗣️", "🤷",
+    ],
+  },
+  {
+    id: "hearts",
+    label: "Hearts",
+    items: [
+      "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💖",
+      "💗", "💓", "💞", "💕", "💘", "💝", "❣️", "✨", "🌟", "⭐",
+      "🔥", "💯", "🎉", "🎊", "🎈", "🎁", "🏆", "🥇", "🚀", "🌈",
+    ],
+  },
+  {
+    id: "work",
+    label: "Work",
+    items: [
+      "📧", "📨", "📩", "📎", "📋", "📌", "📍", "📅", "📆", "⏰",
+      "⏳", "💡", "📝", "📄", "📊", "📈", "📉", "💼", "💻", "🖥️",
+      "📱", "☎️", "🔒", "🔑", "🛠️", "⚙️", "🔗", "🗂️", "✅", "❌",
+      "⚠️", "ℹ️", "❓", "❗", "➡️", "⬅️", "⬆️", "⬇️", "🔄", "🎯",
+    ],
+  },
+  {
+    id: "nature",
+    label: "Nature",
+    items: [
+      "☀️", "🌤️", "⛅", "🌧️", "⛈️", "❄️", "🌙", "🌸", "🌺", "🌻",
+      "🌹", "🌿", "🍀", "🌲", "🌳", "🌴", "🍂", "🍁", "🌊", "⛰️",
+      "🐶", "🐱", "🐼", "🦊", "🦁", "🐧", "🦉", "🐝", "🦋", "🐢",
+      "☕", "🍵", "🍕", "🍔", "🥗", "🍎", "🍓", "🍰", "🍷", "🍺",
+    ],
+  },
+] as const;
+
+const HOLD_PRESETS: readonly { readonly label: string; readonly value: number | null }[] = [
+  { label: "Default", value: null },
+  { label: "Off", value: 0 },
+  { label: "10s", value: 10 },
+  { label: "30s", value: 30 },
+  { label: "2m", value: 120 },
+  { label: "5m", value: 300 },
+] as const;
+
+function buildMeetingIcsBase64(opts: {
+  title: string;
+  startLocal: string;
+  endLocal: string;
+  location: string;
+  organizer: string;
+  attendees: readonly string[];
+}): string {
+  const fmt = (isoLocal: string): string => {
+    const ms = Date.parse(isoLocal);
+    const d = Number.isFinite(ms) ? new Date(ms) : new Date(Date.now() + 3600 * 1000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return (
+      `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}` +
+      `T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`
+    );
+  };
+  const esc = (s: string) =>
+    s.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
+  const uid = `lm-${Date.now()}@lambmail`;
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Lamb Mail//Compose//EN",
+    "METHOD:REQUEST",
+    "BEGIN:VEVENT",
+    `UID:${uid}`,
+    `DTSTAMP:${fmt(new Date().toISOString())}`,
+    `DTSTART:${fmt(opts.startLocal)}`,
+    `DTEND:${fmt(opts.endLocal)}`,
+    `SUMMARY:${esc(opts.title.trim() || "Meeting")}`,
+    ...(opts.location.trim() ? [`LOCATION:${esc(opts.location.trim())}`] : []),
+    `ORGANIZER:mailto:${opts.organizer.trim()}`,
+    ...opts.attendees.map((a) => `ATTENDEE;RSVP=TRUE:mailto:${a.trim()}`),
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  const ics = lines.join("\r\n") + "\r\n";
+  const bytes = new TextEncoder().encode(ics);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(bin);
+}
+
+function defaultLocalDatetime(offsetMs: number): string {
+  const d = new Date(Date.now() + offsetMs);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 const MAX_ATTACH_BYTES = 25 * 1024 * 1024;
@@ -261,11 +383,23 @@ export function Compose() {
   const [rawCc, setRawCc] = useState("");
   const [bcc, setBcc] = useState<readonly Recipient[]>([]);
   const [rawBcc, setRawBcc] = useState("");
-  const [showCcBcc, setShowCcBcc] = useState(false);
+  const [showCc, setShowCc] = useState(false);
+  const [showBcc, setShowBcc] = useState(false);
+  const [showReplyTo, setShowReplyTo] = useState(false);
+  const [replyTo, setReplyTo] = useState("");
+  const [showPriority, setShowPriority] = useState(false);
+  const [priority, setPriority] = useState<"normal" | "high" | "low">("normal");
+  const [showMeeting, setShowMeeting] = useState(false);
+  const [meetingTitle, setMeetingTitle] = useState("");
+  const [meetingStart, setMeetingStart] = useState(() => defaultLocalDatetime(3600 * 1000));
+  const [meetingEnd, setMeetingEnd] = useState(() => defaultLocalDatetime(2 * 3600 * 1000));
+  const [meetingLocation, setMeetingLocation] = useState("");
   const [richText, setRichText] = useState(true);
+  const [showTextBar, setShowTextBar] = useState(true);
   const [subject, setSubject] = useState("");
   const [inReplyTo, setInReplyTo] = useState<string | null>(null);
   const [references, setReferences] = useState<readonly string[]>([]);
+  const [seedMessageId, setSeedMessageId] = useState<number | null>(null);
   const [attachments, setAttachments] = useState<readonly AttachedFile[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [undo, setUndo] = useState<{
@@ -274,12 +408,20 @@ export function Compose() {
     scheduledAt?: number;
     snapshot: DraftSnapshot;
   } | null>(null);
-  const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [customSendAt, setCustomSendAt] = useState(() => {
-    const d = new Date(Date.now() + 3600 * 1000);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  });
+  const [openPopover, setOpenPopover] = useState<null | "schedule" | "emoji" | "options" | "ai">(
+    null,
+  );
+  const [perMessageHoldSecs, setPerMessageHoldSecs] = useState<number | null>(null);
+  const [customSendAt, setCustomSendAt] = useState(() => defaultLocalDatetime(3600 * 1000));
+  const [emojiTab, setEmojiTab] = useState("smileys");
+  const [emojiQuery, setEmojiQuery] = useState("");
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [aiEnabled] = useState<boolean>(() => getAiEnabledPref());
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState<string | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // ⚠⚠ The account is FETCHED, not assumed. This window showed a hard-coded
   // "Lucas Rose <lucas@me.com>" from the day it was drawn — placeholder text in
@@ -412,7 +554,9 @@ export function Compose() {
     setRawCc("");
     setBcc([]);
     setRawBcc("");
-    setShowCcBcc(seed.cc.length > 0);
+    setShowCc(seed.cc.length > 0);
+    setShowBcc(false);
+    setSeedMessageId(messageId);
     setSubject(seed.subject);
     setInReplyTo(seed.inReplyTo);
     setReferences(seed.references);
@@ -521,7 +665,12 @@ export function Compose() {
     setRawCc("");
     setBcc(s.bcc);
     setRawBcc("");
-    setShowCcBcc(s.showCcBcc);
+    setShowCc(s.showCc);
+    setShowBcc(s.showBcc);
+    setShowReplyTo(s.showReplyTo);
+    setReplyTo(s.replyTo);
+    setShowPriority(s.showPriority);
+    setPriority(s.priority);
     setSubject(s.subject);
     setRichText(s.richText);
     setAttachments(s.attachments);
@@ -637,7 +786,8 @@ export function Compose() {
     setRawCc("");
     setBcc(splitAddresses(d.bcc));
     setRawBcc("");
-    setShowCcBcc(d.cc.length > 0 || d.bcc.length > 0);
+    setShowCc(d.cc.length > 0);
+    setShowBcc(d.bcc.length > 0);
     setSubject(d.subject);
     setRichText(d.richText);
     setInReplyTo(d.inReplyTo);
@@ -715,7 +865,12 @@ export function Compose() {
       recipients: splitAddresses(toList),
       cc: splitAddresses(ccList),
       bcc: splitAddresses(bccList),
-      showCcBcc: showCcBcc || ccList.length > 0 || bccList.length > 0,
+      showCc: showCc || ccList.length > 0,
+      showBcc: showBcc || bccList.length > 0,
+      showReplyTo: showReplyTo && replyTo.trim().length > 0,
+      replyTo,
+      showPriority: showPriority && priority !== "normal",
+      priority,
       subject,
       html: htmlBody ?? "",
       text: plainBody,
@@ -724,12 +879,30 @@ export function Compose() {
       inReplyTo,
       references,
     };
+    const finalAttachments: readonly AttachedFile[] = showMeeting
+      ? [
+          ...attachments,
+          {
+            filename: "invite.ics",
+            mimeType: "text/calendar; charset=utf-8; method=REQUEST",
+            size: 512,
+            dataBase64: buildMeetingIcsBase64({
+              title: meetingTitle.trim() || subject.trim() || "Meeting",
+              startLocal: meetingStart,
+              endLocal: meetingEnd,
+              location: meetingLocation,
+              organizer: account.email,
+              attendees: [...toList, ...ccList],
+            }),
+          },
+        ]
+      : attachments;
     const nowSec = Math.floor(Date.now() / 1000);
     const isScheduled = typeof sendAtUnix === "number" && sendAtUnix > nowSec;
-    const holdSecs = isScheduled ? 0 : getUndoHoldSecs();
+    const holdSecs = isScheduled ? 0 : (perMessageHoldSecs ?? getUndoHoldSecs());
     setSending(true);
     setUndo(null);
-    setScheduleOpen(false);
+    setOpenPopover(null);
     setStatus(isScheduled ? "Scheduling\u2026" : "Queueing\u2026");
     try {
       const opId = await callHost<number>("compose_and_queue", {
@@ -741,7 +914,7 @@ export function Compose() {
         subject,
         body: plainBody,
         htmlBody: htmlBody && htmlBody.trim() ? htmlBody : null,
-        attachments: attachments.map((a) => ({
+        attachments: finalAttachments.map((a) => ({
           filename: a.filename,
           mimeType: a.mimeType,
           dataBase64: a.dataBase64,
@@ -750,6 +923,8 @@ export function Compose() {
         references,
         holdSecs,
         sendAt: isScheduled ? sendAtUnix : null,
+        replyTo: showReplyTo && replyTo.trim() ? replyTo.trim() : null,
+        priority: showPriority && priority !== "normal" ? priority : null,
       });
       setRecipients([]);
       setRaw("");
@@ -760,6 +935,11 @@ export function Compose() {
       setAttachments([]);
       setInReplyTo(null);
       setReferences([]);
+      setSeedMessageId(null);
+      setShowMeeting(false);
+      setReplyTo("");
+      setPriority("normal");
+      setPerMessageHoldSecs(null);
       if (bodyRef.current) {
         bodyRef.current.innerHTML = "";
       }
@@ -809,15 +989,100 @@ export function Compose() {
     references,
     richText,
     sending,
-    showCcBcc,
+    showCc,
+    showBcc,
+    showReplyTo,
+    replyTo,
+    showPriority,
+    priority,
+    showMeeting,
+    meetingTitle,
+    meetingStart,
+    meetingEnd,
+    meetingLocation,
+    perMessageHoldSecs,
     subject,
   ]);
+
+  const saveSelectionRange = useCallback(() => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !bodyRef.current) return;
+    const range = sel.getRangeAt(0);
+    if (bodyRef.current.contains(range.commonAncestorContainer)) {
+      savedRangeRef.current = range.cloneRange();
+    }
+  }, []);
+
+  const restoreSelectionRange = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    el.focus();
+    const sel = window.getSelection();
+    if (sel && savedRangeRef.current) {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+    }
+  }, []);
+
+  const runExec = useCallback(
+    (cmd: string, value?: string) => {
+      bodyRef.current?.focus();
+      document.execCommand(cmd, false, value);
+      markDirty();
+    },
+    [markDirty],
+  );
+
+  const insertEmoji = useCallback(
+    (emoji: string) => {
+      restoreSelectionRange();
+      document.execCommand("insertText", false, emoji);
+      markDirty();
+      setOpenPopover(null);
+    },
+    [restoreSelectionRange, markDirty],
+  );
+
+  const runAiDraft = useCallback(
+    async (instruction: string) => {
+      if (aiBusy) return;
+      if (seedMessageId === null) {
+        setAiNote("AI drafting uses the message you are replying to. Open a reply to draft with AI, or configure a provider in Settings → AI & MCP.");
+        return;
+      }
+      setAiBusy(true);
+      setAiNote(null);
+      try {
+        const res = await callHost<{ body: string }>("ai_draft_reply", {
+          messageId: seedMessageId,
+          intent: instruction,
+        });
+        if (res?.body && bodyRef.current) {
+          bodyRef.current.innerText = res.body;
+          markDirty();
+          setOpenPopover(null);
+        } else {
+          setAiNote("Configure an AI provider in Settings → AI & MCP first.");
+        }
+      } catch (e) {
+        setAiNote(String(e));
+      } finally {
+        setAiBusy(false);
+      }
+    },
+    [aiBusy, seedMessageId, markDirty],
+  );
 
   // §12. ⚠ Escape closes as well as `⌘W`, and `⌘⇧D` sends from anywhere in the window.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        if (openPopover !== null || linkOpen) {
+          setOpenPopover(null);
+          setLinkOpen(false);
+          return;
+        }
         void windowCommand("close");
         return;
       }
@@ -832,7 +1097,11 @@ export function Compose() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [modifier, send]);
+  }, [modifier, send, openPopover, linkOpen]);
+
+  const activeEmojiList = emojiQuery.trim()
+    ? EMOJI_CATEGORIES.flatMap((c) => c.items)
+    : (EMOJI_CATEGORIES.find((c) => c.id === emojiTab)?.items ?? EMOJI_CATEGORIES[0]!.items);
 
   const totalAttachBytes = attachments.reduce((sum, a) => sum + a.size, 0);
 
@@ -863,23 +1132,11 @@ export function Compose() {
         }}
       />
       <div id="compose-bar" data-tauri-drag-region>
+        {wm.side === "left" && (
+          <WindowControls side={wm.side} order={wm.order} onAction={onWindowAction} />
+        )}
         <span className="cbar-actions">
-          <span
-            className="tb"
-            role="button"
-            tabIndex={0}
-            aria-label="Attach file"
-            onClick={() => fileInputRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                fileInputRef.current?.click();
-              }
-            }}
-          >
-            <Icon name="paperclip" />
-          </span>
-          {/* §7: "Send is the only filled button in the window." */}
+          {/* 1. Send — §7: "Send is the only filled button in the window." */}
           <span
             className="btn-send"
             role="button"
@@ -895,25 +1152,27 @@ export function Compose() {
           >
             Send
           </span>
+
+          {/* 2. Send delay / timer */}
           <span className="schedule-anchor">
             <span
-              className="tb btn-schedule"
+              className={`tb btn-schedule${openPopover === "schedule" || perMessageHoldSecs !== null ? " is-active" : ""}`}
               role="button"
               tabIndex={0}
-              aria-label="Send Later"
-              aria-expanded={scheduleOpen}
-              title="Schedule send for later"
-              onClick={() => setScheduleOpen((o) => !o)}
+              aria-label="Send Later and delay"
+              aria-expanded={openPopover === "schedule"}
+              title="Send Later & recall delay"
+              onClick={() => setOpenPopover((p) => (p === "schedule" ? null : "schedule"))}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  setScheduleOpen((o) => !o);
+                  setOpenPopover((p) => (p === "schedule" ? null : "schedule"));
                 }
               }}
             >
               <Icon name="clock" size={14} />
             </span>
-            {scheduleOpen && (
+            {openPopover === "schedule" && (
               <div className="schedule-popover" role="dialog" aria-label="Schedule send">
                 <div className="schedule-title">Send Later</div>
                 <button
@@ -928,11 +1187,8 @@ export function Compose() {
                   className="schedule-opt"
                   onClick={() => {
                     const d = new Date();
-                    if (d.getHours() < 17) {
-                      d.setHours(18, 0, 0, 0);
-                    } else {
-                      d.setTime(d.getTime() + 3 * 3600 * 1000);
-                    }
+                    if (d.getHours() < 17) d.setHours(18, 0, 0, 0);
+                    else d.setTime(d.getTime() + 3 * 3600 * 1000);
                     void send(false, Math.floor(d.getTime() / 1000));
                   }}
                 >
@@ -978,7 +1234,7 @@ export function Compose() {
                       const ts = Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
                       if (ts <= Math.floor(Date.now() / 1000)) {
                         setStatus("Pick a future date and time");
-                        setScheduleOpen(false);
+                        setOpenPopover(null);
                         return;
                       }
                       void send(false, ts);
@@ -987,11 +1243,297 @@ export function Compose() {
                     Schedule
                   </button>
                 </div>
+                <div className="schedule-hold">
+                  <div className="schedule-title">Recall delay (this message)</div>
+                  <div className="schedule-hold-chips">
+                    {HOLD_PRESETS.map((h) => (
+                      <button
+                        key={h.label}
+                        type="button"
+                        className={`hold-chip${perMessageHoldSecs === h.value ? " on" : ""}`}
+                        onClick={() => setPerMessageHoldSecs(h.value)}
+                      >
+                        {h.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </span>
+
+          {/* 3. Text formatting options toggle */}
+          <span
+            className={`tb btn-fmt-toggle${richText && showTextBar ? " is-active" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label="Text formatting"
+            aria-pressed={richText && showTextBar}
+            title="Toggle text formatting bar"
+            onClick={() => {
+              if (!richText) {
+                setRichText(true);
+                setShowTextBar(true);
+                markDirty();
+              } else {
+                setShowTextBar((v) => !v);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                if (!richText) {
+                  setRichText(true);
+                  setShowTextBar(true);
+                  markDirty();
+                } else {
+                  setShowTextBar((v) => !v);
+                }
+              }
+            }}
+          >
+            Aa
+          </span>
+
+          {/* 4. Attachment */}
+          <span
+            className="tb"
+            role="button"
+            tabIndex={0}
+            aria-label="Attach file"
+            title="Attach file"
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+          >
+            <Icon name="paperclip" />
+          </span>
+
+          {/* 5. Emoji Center */}
+          <span className="schedule-anchor">
+            <span
+              className={`tb${openPopover === "emoji" ? " is-active" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label="Emoji center"
+              aria-expanded={openPopover === "emoji"}
+              title="Emoji Center"
+              onMouseDown={() => saveSelectionRange()}
+              onClick={() => setOpenPopover((p) => (p === "emoji" ? null : "emoji"))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  saveSelectionRange();
+                  setOpenPopover((p) => (p === "emoji" ? null : "emoji"));
+                }
+              }}
+            >
+              <Icon name="smile" />
+            </span>
+            {openPopover === "emoji" && (
+              <div className="emoji-popover" role="dialog" aria-label="Emoji Center">
+                <input
+                  type="text"
+                  className="emoji-search"
+                  placeholder="Browse categories or click to insert…"
+                  value={emojiQuery}
+                  onChange={(e) => setEmojiQuery(e.currentTarget.value)}
+                />
+                {!emojiQuery.trim() && (
+                  <div className="emoji-tabs" role="tablist">
+                    {EMOJI_CATEGORIES.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={emojiTab === c.id}
+                        className={`emoji-tab${emojiTab === c.id ? " on" : ""}`}
+                        onClick={() => setEmojiTab(c.id)}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="emoji-grid">
+                  {activeEmojiList.map((em, i) => (
+                    <button
+                      key={`${em}-${i}`}
+                      type="button"
+                      className="emoji-btn"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertEmoji(em)}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </span>
+
+          {/* 6. Message settings (Cc, Bcc, Reply-To, Priority, Meeting) */}
+          <span className="schedule-anchor">
+            <span
+              className={`tb${openPopover === "options" || showReplyTo || showPriority || showMeeting ? " is-active" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label="Message settings"
+              aria-expanded={openPopover === "options"}
+              title="Message settings (Cc, Bcc, Reply-To, Priority, Meeting)"
+              onClick={() => setOpenPopover((p) => (p === "options" ? null : "options"))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setOpenPopover((p) => (p === "options" ? null : "options"));
+                }
+              }}
+            >
+              <Icon name="sliders" />
+            </span>
+            {openPopover === "options" && (
+              <div className="msgopt-popover" role="dialog" aria-label="Message settings">
+                <div className="schedule-title">Message Fields &amp; Options</div>
+                <label className="msgopt-item">
+                  <input
+                    type="checkbox"
+                    checked={showCc}
+                    onChange={(e) => setShowCc(e.target.checked)}
+                  />
+                  <span>Cc field</span>
+                </label>
+                <label className="msgopt-item">
+                  <input
+                    type="checkbox"
+                    checked={showBcc}
+                    onChange={(e) => setShowBcc(e.target.checked)}
+                  />
+                  <span>Bcc field</span>
+                </label>
+                <label className="msgopt-item">
+                  <input
+                    type="checkbox"
+                    checked={showReplyTo}
+                    onChange={(e) => setShowReplyTo(e.target.checked)}
+                  />
+                  <span>Reply-To address</span>
+                </label>
+                <label className="msgopt-item">
+                  <input
+                    type="checkbox"
+                    checked={showPriority}
+                    onChange={(e) => setShowPriority(e.target.checked)}
+                  />
+                  <span>Priority</span>
+                </label>
+                <label className="msgopt-item">
+                  <input
+                    type="checkbox"
+                    checked={showMeeting}
+                    onChange={(e) => setShowMeeting(e.target.checked)}
+                  />
+                  <span>Meeting invite (.ics)</span>
+                </label>
+              </div>
+            )}
+          </span>
+
+          {/* 7. AI button */}
+          {aiEnabled && (
+            <span className="schedule-anchor">
+              <span
+                className={`tb${openPopover === "ai" ? " is-active" : ""}`}
+                role="button"
+                tabIndex={0}
+                aria-label="AI Assistant"
+                aria-expanded={openPopover === "ai"}
+                title="AI writing assistant"
+                onClick={() => {
+                  setAiNote(null);
+                  setOpenPopover((p) => (p === "ai" ? null : "ai"));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setAiNote(null);
+                    setOpenPopover((p) => (p === "ai" ? null : "ai"));
+                  }
+                }}
+              >
+                <Icon name="sparkles" />
+              </span>
+              {openPopover === "ai" && (
+                <div className="ai-compose-popover" role="dialog" aria-label="AI writing assistant">
+                  <div className="schedule-title">AI Draft Assistant</div>
+                  <button
+                    type="button"
+                    className="schedule-opt"
+                    disabled={aiBusy}
+                    onClick={() => void runAiDraft("Write a clear, polished reply")}
+                  >
+                    Polish &amp; clarify reply
+                  </button>
+                  <button
+                    type="button"
+                    className="schedule-opt"
+                    disabled={aiBusy}
+                    onClick={() => void runAiDraft("Write a brief, concise reply")}
+                  >
+                    Make it concise
+                  </button>
+                  <button
+                    type="button"
+                    className="schedule-opt"
+                    disabled={aiBusy}
+                    onClick={() => void runAiDraft("Write a warm, friendly reply")}
+                  >
+                    Friendly tone
+                  </button>
+                  <button
+                    type="button"
+                    className="schedule-opt"
+                    disabled={aiBusy}
+                    onClick={() => void runAiDraft("Write a professional, formal reply")}
+                  >
+                    Formal tone
+                  </button>
+                  <div className="schedule-custom">
+                    <input
+                      type="text"
+                      placeholder="Custom instruction…"
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && aiPrompt.trim()) {
+                          e.preventDefault();
+                          void runAiDraft(aiPrompt.trim());
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn-undo"
+                      disabled={aiBusy || !aiPrompt.trim()}
+                      onClick={() => void runAiDraft(aiPrompt.trim())}
+                    >
+                      {aiBusy ? "Drafting…" : "Draft"}
+                    </button>
+                  </div>
+                  {aiNote && <div className="ai-compose-note">{aiNote}</div>}
+                </div>
+              )}
+            </span>
+          )}
         </span>
-        <WindowControls side={wm.side} order={wm.order} onAction={onWindowAction} />
+        {wm.side !== "left" && (
+          <span className="cbar-win">
+            <WindowControls side={wm.side} order={wm.order} onAction={onWindowAction} />
+          </span>
+        )}
       </div>
 
       <div id="compose-fields">
@@ -1035,12 +1577,18 @@ export function Compose() {
               className="cc-toggle"
               role="button"
               tabIndex={0}
-              aria-expanded={showCcBcc}
-              onClick={() => setShowCcBcc((v) => !v)}
+              aria-expanded={showCc || showBcc}
+              onClick={() => {
+                const next = !(showCc || showBcc);
+                setShowCc(next);
+                setShowBcc(next);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  setShowCcBcc((v) => !v);
+                  const next = !(showCc || showBcc);
+                  setShowCc(next);
+                  setShowBcc(next);
                 }
               }}
             >
@@ -1048,37 +1596,72 @@ export function Compose() {
             </span>
           }
         />
-        {showCcBcc && (
-          <>
-            <RecipientField
-              id="c-cc"
-              label="Cc"
-              recipients={cc}
-              raw={rawCc}
-              onRawChange={(v) => {
-                setRawCc(v);
-                markDirty();
-              }}
-              onChange={(next) => {
-                setCc(next);
+        {showCc && (
+          <RecipientField
+            id="c-cc"
+            label="Cc"
+            recipients={cc}
+            raw={rawCc}
+            onRawChange={(v) => {
+              setRawCc(v);
+              markDirty();
+            }}
+            onChange={(next) => {
+              setCc(next);
+              markDirty();
+            }}
+          />
+        )}
+        {showBcc && (
+          <RecipientField
+            id="c-bcc"
+            label="Bcc"
+            recipients={bcc}
+            raw={rawBcc}
+            onRawChange={(v) => {
+              setRawBcc(v);
+              markDirty();
+            }}
+            onChange={(next) => {
+              setBcc(next);
+              markDirty();
+            }}
+          />
+        )}
+        {showReplyTo && (
+          <div className="cfield">
+            <label htmlFor="c-reply-to">Reply-To</label>
+            <input
+              id="c-reply-to"
+              type="email"
+              aria-label="Reply-To address"
+              placeholder="replies@example.com"
+              value={replyTo}
+              onChange={(e) => {
+                setReplyTo(e.target.value);
                 markDirty();
               }}
             />
-            <RecipientField
-              id="c-bcc"
-              label="Bcc"
-              recipients={bcc}
-              raw={rawBcc}
-              onRawChange={(v) => {
-                setRawBcc(v);
+          </div>
+        )}
+        {showPriority && (
+          <div className="cfield">
+            <label htmlFor="c-priority">Priority</label>
+            <select
+              id="c-priority"
+              className="cfrom-select"
+              aria-label="Message priority"
+              value={priority}
+              onChange={(e) => {
+                setPriority(e.target.value as "normal" | "high" | "low");
                 markDirty();
               }}
-              onChange={(next) => {
-                setBcc(next);
-                markDirty();
-              }}
-            />
-          </>
+            >
+              <option value="normal">Normal</option>
+              <option value="high">High</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
         )}
         <div className="cfield">
           <label htmlFor="c-subject">Subject</label>
@@ -1093,6 +1676,278 @@ export function Compose() {
           />
         </div>
       </div>
+
+      {/* Full-featured drop-down text formatting bar right below Subject */}
+      <div
+        className={`fmt fmt-bar${!showTextBar ? " is-collapsed" : ""}`}
+        id="c-fmt"
+        role="toolbar"
+        aria-label="Text formatting"
+      >
+        <select
+          className="fmt-select"
+          aria-label="Font family"
+          defaultValue=""
+          onChange={(e) => {
+            if (e.target.value) runExec("fontName", e.target.value);
+          }}
+        >
+          <option value="">Font</option>
+          <option value="sans-serif">Sans-serif</option>
+          <option value="serif">Serif</option>
+          <option value="monospace">Monospace</option>
+          <option value="Georgia">Georgia</option>
+          <option value="DejaVu Sans">DejaVu Sans</option>
+        </select>
+        <select
+          className="fmt-select"
+          aria-label="Font size"
+          defaultValue="3"
+          onChange={(e) => runExec("fontSize", e.target.value)}
+        >
+          <option value="2">Small</option>
+          <option value="3">Normal</option>
+          <option value="4">Medium</option>
+          <option value="5">Large</option>
+          <option value="6">Huge</option>
+        </select>
+        <span className="fmt-sep" aria-hidden="true" />
+        {(
+          [
+            { cmd: "bold", label: "Bold", text: "B", style: { fontWeight: 700 } },
+            { cmd: "italic", label: "Italic", text: "I", style: { fontStyle: "italic" } },
+            { cmd: "underline", label: "Underline", text: "U", style: { textDecoration: "underline" } },
+            { cmd: "strikeThrough", label: "Strikethrough", text: "S", style: { textDecoration: "line-through" } },
+          ] as const
+        ).map((b) => (
+          <button
+            key={b.cmd}
+            type="button"
+            className="tb fmt-btn"
+            aria-label={b.label}
+            title={b.label}
+            style={b.style}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec(b.cmd)}
+          >
+            {b.text}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Inline code"
+          title="Inline code"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const sel = window.getSelection();
+            const txt = sel && sel.rangeCount > 0 ? sel.toString() : "";
+            runExec("insertHTML", txt ? `<code>${txt.replace(/</g, "&lt;")}</code>` : "<code>code</code>");
+          }}
+        >
+          &lt;/&gt;
+        </button>
+        <span className="fmt-sep" aria-hidden="true" />
+        <label className="fmt-color-btn" title="Text colour" aria-label="Text colour">
+          <span>A</span>
+          <input
+            type="color"
+            defaultValue="#111111"
+            onChange={(e) => runExec("foreColor", e.target.value)}
+          />
+        </label>
+        <label className="fmt-color-btn" title="Highlight colour" aria-label="Highlight colour">
+          <span className="fmt-hl">A</span>
+          <input
+            type="color"
+            defaultValue="#FFF176"
+            onChange={(e) => runExec("hiliteColor", e.target.value)}
+          />
+        </label>
+        <span className="fmt-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Bulleted list"
+          title="Bulleted list"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("insertUnorderedList")}
+        >
+          <Icon name="listBulleted" size={14} />
+        </button>
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Numbered list"
+          title="Numbered list"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("insertOrderedList")}
+        >
+          <Icon name="listNumbered" size={14} />
+        </button>
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Blockquote"
+          title="Blockquote"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("formatBlock", "BLOCKQUOTE")}
+        >
+          &ldquo;
+        </button>
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Outdent"
+          title="Decrease indent"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("outdent")}
+        >
+          &#8676;
+        </button>
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Indent"
+          title="Increase indent"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("indent")}
+        >
+          &#8677;
+        </button>
+        <span className="fmt-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Align left"
+          title="Align left"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("justifyLeft")}
+        >
+          &#8678;
+        </button>
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Align center"
+          title="Align center"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("justifyCenter")}
+        >
+          &#8596;
+        </button>
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Align right"
+          title="Align right"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("justifyRight")}
+        >
+          &#8680;
+        </button>
+        <span className="fmt-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className={`tb fmt-btn${linkOpen ? " is-active" : ""}`}
+          aria-label="Insert link"
+          title="Insert link"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            saveSelectionRange();
+          }}
+          onClick={() => setLinkOpen((v) => !v)}
+        >
+          <Icon name="link" size={14} />
+        </button>
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Insert horizontal line"
+          title="Horizontal rule"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("insertHorizontalRule")}
+        >
+          &mdash;
+        </button>
+        <button
+          type="button"
+          className="tb fmt-btn"
+          aria-label="Clear formatting"
+          title="Clear formatting"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runExec("removeFormat")}
+        >
+          T&#215;
+        </button>
+        {linkOpen && (
+          <div className="fmt-link-inline">
+            <input
+              type="url"
+              placeholder="https://example.com"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && linkUrl.trim()) {
+                  e.preventDefault();
+                  restoreSelectionRange();
+                  runExec("createLink", linkUrl.trim());
+                  setLinkUrl("");
+                  setLinkOpen(false);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn-undo"
+              onClick={() => {
+                if (!linkUrl.trim()) return;
+                restoreSelectionRange();
+                runExec("createLink", linkUrl.trim());
+                setLinkUrl("");
+                setLinkOpen(false);
+              }}
+            >
+              Add
+            </button>
+            <button type="button" className="btn-draft" onClick={() => setLinkOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        )}
+      </div>
+
+      {showMeeting && (
+        <div className="compose-meeting-bar" aria-label="Meeting invite">
+          <span className="schedule-title">Meeting Invite (.ics attached on send)</span>
+          <div className="compose-meeting-grid">
+            <input
+              type="text"
+              placeholder="Meeting title (defaults to Subject)"
+              value={meetingTitle}
+              onChange={(e) => setMeetingTitle(e.currentTarget.value)}
+            />
+            <input
+              type="text"
+              placeholder="Location or link"
+              value={meetingLocation}
+              onChange={(e) => setMeetingLocation(e.currentTarget.value)}
+            />
+            <input
+              type="datetime-local"
+              aria-label="Meeting start"
+              value={meetingStart}
+              onChange={(e) => setMeetingStart(e.currentTarget.value)}
+            />
+            <input
+              type="datetime-local"
+              aria-label="Meeting end"
+              value={meetingEnd}
+              onChange={(e) => setMeetingEnd(e.currentTarget.value)}
+            />
+          </div>
+        </div>
+      )}
 
       <div id="compose-body" ref={bodyRef} contentEditable role="textbox"
            aria-multiline="true" aria-label="Message body"
@@ -1126,35 +1981,6 @@ export function Compose() {
       )}
 
       <div id="compose-foot">
-        {/* §7: the formatting bar is HIDDEN in plain-text mode, not disabled —
-            a disabled control still says the capability exists here. */}
-        <span className="fmt" id="c-fmt">
-          {(["Bold", "Italic", "Underline"] as const).map((label) => (
-            <span
-              key={label}
-              className="tb"
-              role="button"
-              tabIndex={0}
-              aria-label={label}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                bodyRef.current?.focus();
-                document.execCommand(label.toLowerCase());
-                markDirty();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  bodyRef.current?.focus();
-                  document.execCommand(label.toLowerCase());
-                  markDirty();
-                }
-              }}
-            >
-              {label[0]}
-            </span>
-          ))}
-        </span>
         <span
           id="c-plain"
           className="lhead-o"
