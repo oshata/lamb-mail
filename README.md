@@ -2,7 +2,7 @@
 
 [![AppImage CI](https://github.com/oshata/lamb-mail/actions/workflows/appimage.yml/badge.svg?branch=main)](https://github.com/oshata/lamb-mail/actions/workflows/appimage.yml)
 
-**A fast, local-first email, calendar, and contacts app for Linux, distributed as a single AppImage.**
+**A fast email, calendar, and contacts app for Linux, distributed as a single AppImage.**
 
 Lamb Mail stores your mail, schedules, and contacts locally on your machine, works offline by default, and includes optional AI assistance and user-approved automations without locking you into any cloud provider.
 
@@ -10,13 +10,13 @@ Lamb Mail stores your mail, schedules, and contacts locally on your machine, wor
 
 | Architecture | Download | Notes |
 | --- | --- | --- |
-| **Linux x86_64 (Intel / AMD PCs — most users)** | [Lamb-Mail-0.2.4-x86_64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.4/Lamb-Mail-0.2.4-x86_64.AppImage) | Recommended for standard 64-bit PCs & laptops |
-| **Linux aarch64 (ARM64)** | [Lamb-Mail-0.2.4-aarch64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.4/Lamb-Mail-0.2.4-aarch64.AppImage) | For ARM64 Linux boards & VMs |
+| **Linux x86_64 (Intel / AMD PCs — most users)** | [Lamb-Mail-0.2.5-x86_64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.5/Lamb-Mail-0.2.5-x86_64.AppImage) | Recommended for standard 64-bit PCs & laptops |
+| **Linux aarch64 (ARM64)** | [Lamb-Mail-0.2.5-aarch64.AppImage](https://github.com/oshata/lamb-mail/releases/download/v0.2.5/Lamb-Mail-0.2.5-aarch64.AppImage) | For ARM64 Linux boards & VMs |
 | All Releases & Checksums | [GitHub Releases](https://github.com/oshata/lamb-mail/releases/latest) | Includes `.zsync` delta files, `SHA256SUMS`, plus Arch `packaging/PKGBUILD` & Flatpak manifest |
 
 ## Screenshots
 
-| Mail (Dark · Cal Sunset) | Mail (Light · Cal Sunset) |
+| Mail (Dark) | Mail (Light) |
 | :---: | :---: |
 | ![Lamb Mail Dark Mode](docs/screenshots/mail-dark.png) | ![Lamb Mail Light Mode](docs/screenshots/mail-light.png) |
 
@@ -37,7 +37,7 @@ Lamb Mail stores your mail, schedules, and contacts locally on your machine, wor
   - CalDAV and CardDAV sync, meeting invite RSVPs, and quick natural-language event creation.
   - Local address book with vCard import/export and smart recipient autocomplete.
 - **Privacy & Security by Default:**
-  - Local-first storage with full-text search across your messages and attachments.
+  - Offline storage with full-text search across your messages and attachments.
   - Encrypted TLS connections and OS keyring credential storage.
   - Sanitized HTML email rendering inside an isolated viewer.
   - Strict network controls, including a local-only mode that blocks all external connections.

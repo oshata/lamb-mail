@@ -4,8 +4,8 @@ import { MESSAGES } from "./lib/messages";
 import type { MessageBody } from "./ipc/MessageBody";
 import type { ImipInvite } from "./ipc/ImipInvite";
 import type { LinkClick } from "./ipc/LinkClick";
-import { allowRemoteFrom, archiveMessages, cancelSubmission, createMailbox, deleteMailbox, deleteMessages, discardSubmission, exportMessageEml, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, loadUnifiedMessages, markAllRead, markMessagesJunk, moveMessages, notifyDesktop, openAttachment, reconsentAccount, removeSmartMailbox, renameMailbox, reportReady, rescheduleSubmission, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, sendSubmissionNow, setMessagesFlags, syncNow, type Loaded, type UnifiedKind } from "./lib/store";
-import { formatHoldDuration, getMarkReadDelayMs, getMinimizeOnClosePref, getNotificationsPref } from "./lib/prefs";
+import { allowRemoteFrom, archiveMessages, cancelSubmission, createMailbox, deleteMailbox, deleteMessages, discardSubmission, exportMessageEml, loadAccountStatus, loadAiSettings, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, loadUnifiedMessages, markAllRead, markMessagesJunk, moveMessages, notifyDesktop, openAttachment, reconsentAccount, removeSmartMailbox, renameMailbox, reportReady, rescheduleSubmission, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, sendSubmissionNow, setMessagesFlags, syncNow, type Loaded, type UnifiedKind } from "./lib/store";
+import { formatHoldDuration, getAiEnabledPref, getMarkReadDelayMs, getMinimizeOnClosePref, getNotificationsPref, hasAiEnabledPref, setAiEnabledPref } from "./lib/prefs";
 import type { OutboxEntry } from "./ipc/OutboxEntry";
 import { AssistantPanel } from "./components/AssistantPanel";
 import { CalendarView } from "./components/CalendarView";
@@ -240,6 +240,19 @@ export function App() {
     void reloadStore(true);
   }, [reloadStore]);
 
+  useEffect(() => {
+    if (source !== "store" || hasAiEnabledPref()) return;
+    let live = true;
+    void loadAiSettings()
+      .then((s) => {
+        if (live && s?.enabled) setAiEnabled(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [source]);
+
   // The other half of the `LM_MAIL_THEME` fix — see main.tsx. ⚠ It applies any
   // mode requested before mount AND replaces the stub, so a request arriving
   // either side of the mount lands.
@@ -304,6 +317,12 @@ export function App() {
   const [imip, setImip] = useState<ImipInvite | null>(null);
   const [mode, setMode] = useState<AppMode>("mail");
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState<boolean>(() => getAiEnabledPref());
+  const onSetAiEnabled = useCallback((on: boolean) => {
+    setAiEnabled(on);
+    setAiEnabledPref(on);
+    if (!on) setAssistantOpen(false);
+  }, []);
 
   const selectedId = useMemo(() => {
     const only = selection.size === 1 ? [...selection][0] : undefined;
@@ -1737,22 +1756,24 @@ export function App() {
         ) : (
           <div className="toolbar-spacer" />
         )}
-        <div
-          className={`tb${assistantOpen ? " accent" : ""}`}
-          role="button"
-          tabIndex={0}
-          aria-label="Assistant"
-          aria-pressed={assistantOpen}
-          onClick={() => setAssistantOpen((o) => !o)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              setAssistantOpen((o) => !o);
-            }
-          }}
-        >
-          <Icon name="sparkles" />
-        </div>
+        {aiEnabled && (
+          <div
+            className={`tb${assistantOpen ? " accent" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label="Assistant"
+            aria-pressed={assistantOpen}
+            onClick={() => setAssistantOpen((o) => !o)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setAssistantOpen((o) => !o);
+              }
+            }}
+          >
+            <Icon name="sparkles" />
+          </div>
+        )}
         {/* §3.2 rule 1: Settings is never only in the menu bar, because
             View ▸ Show Menu Bar can hide the bar. This gear and the shortcut
             are the two paths that make hiding it recoverable. It previously
@@ -1961,7 +1982,7 @@ export function App() {
         />
           </>
         )}
-        {assistantOpen && (
+        {aiEnabled && assistantOpen && (
           <AssistantPanel
             selectedMessageId={selectedId}
             onSelectMessage={(id) => {
@@ -2180,6 +2201,8 @@ export function App() {
           setAddresses={setAddresses}
           setTheme={(t) => setTheme(t)}
           setModifier={setModifier}
+          aiEnabled={aiEnabled}
+          onSetAiEnabled={onSetAiEnabled}
           accounts={statuses}
           // ⚠⚠ RE-READ, never patched in place. The pane can succeed at the
           // store and still leave the account looking different from what was
@@ -2210,9 +2233,9 @@ export function App() {
             aria-label="About Lamb Mail"
           >
             <h2>Lamb Mail</h2>
-            <p className="about-ver">Version 0.2.4</p>
+            <p className="about-ver">Version 0.2.5</p>
             <p className="about-desc">
-              Local-first desktop email, calendar, and contacts for Linux.
+              Desktop email, calendar, and contacts for Linux.
             </p>
             <p className="about-meta">
               Licensed under Apache-2.0 · Offline-first SQLite store

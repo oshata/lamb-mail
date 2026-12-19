@@ -700,7 +700,7 @@ export const INTERACTION_CASES: readonly Case[] = [
     run: async () => {
       const reading = q(".reading");
       if (!reading || getComputedStyle(reading).backgroundColor === "rgba(0, 0, 0, 0)") return false;
-      const prevBackdrop = document.documentElement.dataset["backdrop"] ?? "sunset";
+      const prevBackdrop = document.documentElement.dataset["backdrop"] ?? "neutral";
       const gear = q('.toolbar [aria-label="Settings"]');
       if (!gear) return false;
       try {

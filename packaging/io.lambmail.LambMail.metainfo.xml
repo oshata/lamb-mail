@@ -8,7 +8,7 @@
 
   <description>
     <p>
-      A fast, local-first mail, calendar, and contacts client for Linux distributed
+      A fast mail, calendar, and contacts client for Linux distributed
       as a single AppImage, with deterministic rules, iCalendar recurrence, CalDAV/CardDAV
       synchronisation, and optional MCP-backed LLM automation.
     </p>
@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.2.5" date="2026-12-18">
+      <description>
+        <p>Remove the local-first tagline, switch defaults to Green accent and Neutral window tint, add an explicit AI Assistant enable/disable toggle in Settings → General that hides the toolbar Assistant button when off, and upgrade Calendar Year view to 12 monthly mini-calendars with coloured event indicator dots.</p>
+      </description>
+    </release>
     <release version="0.2.4" date="2026-12-18">
       <description>
         <p>Add Send Later timed scheduling (quick presets plus custom date/time picker in Compose), user-adjustable Message Recall (any duration from 0 seconds up to 60 minutes in Settings), a live Recall and Send Now banner in the main window that restores recalled emails to Drafts, and a dedicated Scheduled &amp; Outbox sidebar view to recall, send immediately, reschedule, retry, or discard queued emails.</p>

@@ -10,7 +10,7 @@
   --bg-chrome: rgba(244, 240, 243, 0.78);
   --bg-raised: #FFFFFF;
   --sidebar-blur: blur(30px) saturate(180%);
-  --fill-selected: #3478F6;
+  --fill-selected: #28CD41;
   --fill-selected-inactive: #D4D4D6;
   --fill-hover: rgba(0, 0, 0, 0.045);
   --text-primary: #000000;
@@ -64,14 +64,17 @@
 }
 
 :root[data-backdrop="neutral"][data-theme="dark"],
-:root[data-backdrop="neutral"]:not([data-theme]) {
+:root[data-backdrop="neutral"]:not([data-theme]),
+:root:not([data-backdrop])[data-theme="dark"],
+:root:not([data-backdrop]):not([data-theme]) {
   --bg-chrome: #2C2C2E;
   --bg-sidebar: #262628;
   --bg-list: #222224;
   --bg-content: #202022;
   --bg-raised: #2C2C2E;
 }
-:root[data-backdrop="neutral"][data-theme="light"] {
+:root[data-backdrop="neutral"][data-theme="light"],
+:root:not([data-backdrop])[data-theme="light"] {
   --bg-chrome: #EFEFF1;
   --bg-sidebar: #EBEBED;
   --bg-list: #F7F7F9;
@@ -92,7 +95,7 @@
   --bg-chrome: #000000;
   --bg-raised: #0E0E10;
   --sidebar-blur: none;
-  --fill-selected: #4C8DFF;
+  --fill-selected: #30D158;
   --fill-selected-inactive: #1C1C1E;
   --fill-hover: rgba(255, 255, 255, 0.08);
   --text-primary: #E8E8EA;
@@ -140,30 +143,38 @@ body {
 }
 svg { display: block; flex: none; }
 
-/* Soft vibrancy backdrops for frosted Light & Dark chrome (Cal Sunset default). */
+/* Soft vibrancy backdrops for frosted Light & Dark chrome (Neutral default). */
 .backdrop {
   position: fixed; inset: 0; z-index: -1;
+  display: none;
+}
+:root[data-backdrop="sunset"] .backdrop {
+  display: block;
   background:
     radial-gradient(circle at 22% 24%, rgba(140, 168, 245, 0.35) 0%, transparent 48%),
     radial-gradient(circle at 75% 62%, rgba(224, 152, 206, 0.55) 0%, transparent 50%),
     linear-gradient(155deg, #ebb8be 0%, #df9eb0 50%, #cc9ed4 100%);
 }
 :root[data-backdrop="neutral"] .backdrop {
+  display: none;
   background: var(--bg-window);
 }
 :root[data-backdrop="ocean"] .backdrop {
+  display: block;
   background:
     radial-gradient(circle at 20% 25%, rgba(120, 198, 232, 0.45) 0%, transparent 50%),
     radial-gradient(circle at 75% 65%, rgba(116, 152, 235, 0.50) 0%, transparent 52%),
     linear-gradient(155deg, #9ec5e8 0%, #7da9d9 52%, #8c9fd9 100%);
 }
 :root[data-backdrop="forest"] .backdrop {
+  display: block;
   background:
     radial-gradient(circle at 22% 28%, rgba(154, 212, 182, 0.42) 0%, transparent 50%),
     radial-gradient(circle at 74% 62%, rgba(114, 168, 162, 0.48) 0%, transparent 52%),
     linear-gradient(155deg, #a8cab8 0%, #86ae9e 52%, #7d9aa6 100%);
 }
 :root[data-backdrop="amber"] .backdrop {
+  display: block;
   background:
     radial-gradient(circle at 24% 26%, rgba(246, 206, 148, 0.48) 0%, transparent 50%),
     radial-gradient(circle at 76% 64%, rgba(226, 152, 162, 0.48) 0%, transparent 52%),

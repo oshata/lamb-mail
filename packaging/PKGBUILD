@@ -1,8 +1,8 @@
 # Maintainer: oshata <78832578+oshata@users.noreply.github.com>
 pkgname=lamb-mail-appimage
-pkgver=0.2.4
+pkgver=0.2.5
 pkgrel=1
-pkgdesc="Fast, local-first email, calendar, and contacts client for Linux (AppImage)"
+pkgdesc="Fast email, calendar, and contacts client for Linux (AppImage)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/oshata/lamb-mail"
 license=('Apache-2.0')

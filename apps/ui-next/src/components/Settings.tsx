@@ -81,6 +81,8 @@ interface Props {
   /** 10 §2.3's re-consent, owned by the shell because it opens a browser. */
   readonly onReconsent: (a: AccountStatus) => void;
   readonly initialTab?: SettingsTab;
+  readonly aiEnabled: boolean;
+  readonly onSetAiEnabled: (on: boolean) => void;
 }
 
 export type SettingsTab =
@@ -130,6 +132,8 @@ export function Settings({
   onAccountsChanged,
   onReconsent,
   initialTab = "general",
+  aiEnabled,
+  onSetAiEnabled,
 }: Props) {
   const sheet = useRef<HTMLDivElement | null>(null);
   const returnTo = useRef<Element | null>(null);
@@ -486,6 +490,21 @@ export function Settings({
                   />
                   <span>Minimize window instead of quitting on close</span>
                 </label>
+                <label className="prefs-check">
+                  <input
+                    type="checkbox"
+                    id="pref-ai-toggle"
+                    checked={aiEnabled}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      onSetAiEnabled(next);
+                      const updated = { ...aiSettings, enabled: next };
+                      setAiSettings(updated);
+                      void saveAiSettings(updated).catch(() => undefined);
+                    }}
+                  />
+                  <span>Enable AI Assistant</span>
+                </label>
               </div>
 
               <label className="prefs-label" htmlFor="pref-mark-read">
@@ -837,9 +856,13 @@ export function Settings({
                     <input
                       type="checkbox"
                       checked={aiSettings.enabled}
-                      onChange={(e) =>
-                        setAiSettings({ ...aiSettings, enabled: e.target.checked })
-                      }
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        onSetAiEnabled(next);
+                        const updated = { ...aiSettings, enabled: next };
+                        setAiSettings(updated);
+                        void saveAiSettings(updated).catch(() => undefined);
+                      }}
                     />
                     <span>Enable optional AI features</span>
                   </label>

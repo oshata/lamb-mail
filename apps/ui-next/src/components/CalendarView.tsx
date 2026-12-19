@@ -143,6 +143,38 @@ export function CalendarView({
     [calendars],
   );
 
+  const yearDayEvents = useMemo(() => {
+    const map = new Map<string, { colours: string[]; titles: string[] }>();
+    if (span !== "year") return map;
+    const yr = anchor.getFullYear();
+    for (const o of occurrences) {
+      const s = new Date(Number(o.startUtc) * 1000);
+      const rawEnd = new Date(Number(o.endUtc) * 1000);
+      const startDay = startOfDay(s);
+      const endDay = o.isAllDay
+        ? new Date(rawEnd.getFullYear(), rawEnd.getMonth(), rawEnd.getDate() - 1)
+        : startOfDay(rawEnd);
+      const lastDay = endDay.getTime() >= startDay.getTime() ? endDay : startDay;
+      for (
+        let cur = new Date(Math.max(startDay.getTime(), new Date(yr, 0, 1).getTime()));
+        cur.getTime() <= Math.min(lastDay.getTime(), new Date(yr, 11, 31).getTime());
+        cur = addDays(cur, 1)
+      ) {
+        const key = `${cur.getFullYear()}-${cur.getMonth()}-${cur.getDate()}`;
+        let entry = map.get(key);
+        if (!entry) {
+          entry = { colours: [], titles: [] };
+          map.set(key, entry);
+        }
+        if (!entry.colours.includes(o.calendarColour) && entry.colours.length < 3) {
+          entry.colours.push(o.calendarColour);
+        }
+        entry.titles.push(o.summary);
+      }
+    }
+    return map;
+  }, [occurrences, span, anchor]);
+
   const createFromNl = useCallback(async () => {
     if (!nlPreview) return;
     setStatusError(null);
@@ -700,24 +732,70 @@ export function CalendarView({
         {span === "year" && (
           <div className="cal-year-grid">
             {Array.from({ length: 12 }, (_, m) => {
-              const mDate = new Date(anchor.getFullYear(), m, 1);
+              const yr = anchor.getFullYear();
+              const mDate = new Date(yr, m, 1);
+              const firstDow = mDate.getDay();
+              const daysInMonth = new Date(yr, m + 1, 0).getDate();
+              const today = new Date();
               const count = occurrences.filter((o) => {
                 const d = new Date(Number(o.startUtc) * 1000);
-                return d.getFullYear() === anchor.getFullYear() && d.getMonth() === m;
+                return d.getFullYear() === yr && d.getMonth() === m;
               }).length;
               return (
-                <button
-                  key={m}
-                  type="button"
-                  className="cal-year-card"
-                  onClick={() => {
-                    setAnchor(mDate);
-                    setSpan("month");
-                  }}
-                >
-                  <strong>{mDate.toLocaleDateString([], { month: "long" })}</strong>
-                  <span>{count} events</span>
-                </button>
+                <div key={m} className="cal-year-card">
+                  <button
+                    type="button"
+                    className="cal-year-month-btn"
+                    onClick={() => {
+                      setAnchor(mDate);
+                      setSpan("month");
+                    }}
+                  >
+                    <strong>{mDate.toLocaleDateString([], { month: "long" })}</strong>
+                    {count > 0 && <span className="cal-year-count">{count}</span>}
+                  </button>
+                  <div className="cal-year-wdays" aria-hidden="true">
+                    {["S", "M", "T", "W", "T", "F", "S"].map((w, i) => (
+                      <span key={i}>{w}</span>
+                    ))}
+                  </div>
+                  <div className="cal-year-days">
+                    {Array.from({ length: firstDow }, (_, idx) => (
+                      <span key={`blank-${idx}`} className="cal-year-blank" />
+                    ))}
+                    {Array.from({ length: daysInMonth }, (_, idx) => {
+                      const dayNum = idx + 1;
+                      const dayDate = new Date(yr, m, dayNum);
+                      const isToday = sameDay(dayDate, today);
+                      const ev = yearDayEvents.get(`${yr}-${m}-${dayNum}`);
+                      return (
+                        <button
+                          key={dayNum}
+                          type="button"
+                          className={`cal-year-day${isToday ? " is-today" : ""}`}
+                          title={ev ? ev.titles.join("\n") : undefined}
+                          onClick={() => {
+                            setAnchor(dayDate);
+                            setSpan("day");
+                          }}
+                        >
+                          <span className="cal-year-num">{dayNum}</span>
+                          {ev && (
+                            <span className="cal-year-dots" aria-hidden="true">
+                              {ev.colours.map((col, ci) => (
+                                <i
+                                  key={ci}
+                                  className="cal-year-dot"
+                                  style={{ background: col }}
+                                />
+                              ))}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>

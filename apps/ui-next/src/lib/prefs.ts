@@ -9,6 +9,9 @@ const NOTIF_KEY = "lm-mail:notifications";
 const MARK_READ_DELAY_KEY = "lm-mail:mark-read-delay-ms";
 const MINIMIZE_ON_CLOSE_KEY = "lm-mail:minimize-on-close";
 const READER_ZOOM_KEY = "lm-mail:reader-zoom";
+const AI_ENABLED_KEY = "lm-mail:ai-enabled";
+
+export const DEFAULT_ACCENT = "#28CD41";
 
 export const MARK_READ_DELAY_OPTIONS = [
   { label: "Immediately", ms: 0 },
@@ -33,19 +36,19 @@ export type ListDensity = "comfortable" | "compact";
 export type BackdropTint = "sunset" | "neutral" | "ocean" | "forest" | "amber";
 
 export const BACKDROP_OPTIONS: readonly { readonly id: BackdropTint; readonly label: string }[] = [
-  { id: "sunset", label: "Cal Sunset" },
   { id: "neutral", label: "Neutral" },
+  { id: "sunset", label: "Cal Sunset" },
   { id: "ocean", label: "Pacific Mist" },
   { id: "forest", label: "Redwood" },
   { id: "amber", label: "Golden Hour" },
 ] as const;
 
 export const ACCENT_SWATCHES = [
+  { name: "Green", value: "#28CD41" },
   { name: "Blue", value: "#3478F6" },
   { name: "Purple", value: "#AF52DE" },
   { name: "Pink", value: "#FF2D55" },
   { name: "Orange", value: "#FF9500" },
-  { name: "Green", value: "#28CD41" },
 ] as const;
 
 export function getUndoHoldSecs(): number {
@@ -71,9 +74,9 @@ export function setUndoHoldSecs(secs: number): void {
 
 export function getAccentPref(): string {
   try {
-    return localStorage.getItem(ACCENT_KEY) || "#3478F6";
+    return localStorage.getItem(ACCENT_KEY) || DEFAULT_ACCENT;
   } catch {
-    return "#3478F6";
+    return DEFAULT_ACCENT;
   }
 }
 
@@ -137,7 +140,7 @@ export function getBackdropPref(): BackdropTint {
   } catch {
     // ignore
   }
-  return "sunset";
+  return "neutral";
 }
 
 export function setBackdropPref(tint: BackdropTint): void {
@@ -217,6 +220,30 @@ export function setReaderZoomPref(pct: number): void {
   const clamped = Math.max(85, Math.min(150, Math.round(pct)));
   try {
     localStorage.setItem(READER_ZOOM_KEY, String(clamped));
+  } catch {
+    // ignore
+  }
+}
+
+export function hasAiEnabledPref(): boolean {
+  try {
+    return localStorage.getItem(AI_ENABLED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function getAiEnabledPref(): boolean {
+  try {
+    return localStorage.getItem(AI_ENABLED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setAiEnabledPref(on: boolean): void {
+  try {
+    localStorage.setItem(AI_ENABLED_KEY, on ? "true" : "false");
   } catch {
     // ignore
   }
