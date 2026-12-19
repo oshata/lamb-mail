@@ -3,4 +3,4 @@
 /**
  * Outbound queue item surfaced to the UI when pending, in-flight, or permanently failed.
  */
-export type OutboxEntry = { id: bigint, accountId: bigint, to: Array<string>, subject: string, state: string, attempts: number, lastError: string | null, createdAt: bigint, };
+export type OutboxEntry = { id: bigint, accountId: bigint, to: Array<string>, subject: string, state: string, attempts: number, lastError: string | null, createdAt: bigint, notBefore: bigint | null, };

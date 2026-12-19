@@ -553,6 +553,24 @@ export async function discardSubmission(opId: number): Promise<boolean> {
   return Boolean(await invoke("discard_submission", { opId }));
 }
 
+export async function cancelSubmission(opId: number, saveAsDraft = false): Promise<boolean> {
+  const invoke = invoker();
+  if (!invoke) return false;
+  return Boolean(await invoke("cancel_submission", { opId, saveAsDraft }));
+}
+
+export async function sendSubmissionNow(opId: number): Promise<boolean> {
+  const invoke = invoker();
+  if (!invoke) return false;
+  return Boolean(await invoke("send_submission_now", { opId }));
+}
+
+export async function rescheduleSubmission(opId: number, sendAt: number): Promise<boolean> {
+  const invoke = invoker();
+  if (!invoke) return false;
+  return Boolean(await invoke("reschedule_submission", { opId, sendAt }));
+}
+
 export function markMessagesJunk(
   messageIds: readonly number[],
   mailboxId: number | null,

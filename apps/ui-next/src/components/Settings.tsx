@@ -4,6 +4,7 @@ import { modLabel, type MenuState, type Theme } from "../lib/menus";
 import {
   ACCENT_SWATCHES,
   BACKDROP_OPTIONS,
+  formatHoldDuration,
   getAccentPref,
   getBackdropPref,
   getDensityPref,
@@ -13,6 +14,7 @@ import {
   getNotificationsPref,
   getUndoHoldSecs,
   MARK_READ_DELAY_OPTIONS,
+  MAX_UNDO_HOLD_SECS,
   setAccentPref,
   setBackdropPref,
   setDensityPref,
@@ -133,6 +135,10 @@ export function Settings({
   const returnTo = useRef<Element | null>(null);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [undoSecs, setUndoSecs] = useState<number>(() => getUndoHoldSecs());
+  const [recallUnit, setRecallUnit] = useState<"sec" | "min">(() => {
+    const initial = getUndoHoldSecs();
+    return initial >= 60 && initial % 60 === 0 ? "min" : "sec";
+  });
   const [sigAccountId, setSigAccountId] = useState<string>("");
   const [sigText, setSigText] = useState<string>("");
   const [sigStatus, setSigStatus] = useState<string>("");
@@ -525,25 +531,77 @@ export function Settings({
                 </p>
               </div>
 
-              <label className="prefs-label" htmlFor="pref-undo">
-                Undo Send:
+              <label className="prefs-label top" htmlFor="pref-undo">
+                Message recall:
               </label>
               <div className="prefs-control">
-                <select
-                  id="pref-undo"
-                  value={String(undoSecs)}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setUndoSecs(v);
-                    setUndoHoldSecs(v);
-                  }}
-                >
-                  {UNDO_HOLD_OPTIONS.map((sec) => (
-                    <option key={sec} value={String(sec)}>
-                      {sec === 0 ? "Off (0 s)" : `${sec} seconds`}
-                    </option>
-                  ))}
-                </select>
+                <div className="prefs-recall-row">
+                  <select
+                    id="pref-undo"
+                    value={
+                      (UNDO_HOLD_OPTIONS as readonly number[]).includes(undoSecs)
+                        ? String(undoSecs)
+                        : "custom"
+                    }
+                    onChange={(e) => {
+                      if (e.target.value === "custom") return;
+                      const v = Number(e.target.value);
+                      setUndoSecs(v);
+                      setUndoHoldSecs(v);
+                      setRecallUnit(v >= 60 && v % 60 === 0 ? "min" : "sec");
+                    }}
+                  >
+                    {UNDO_HOLD_OPTIONS.map((sec) => (
+                      <option key={sec} value={String(sec)}>
+                        {sec === 0
+                          ? "Off (0 s)"
+                          : sec < 60
+                            ? `${sec} seconds`
+                            : `${sec / 60} ${sec === 60 ? "minute" : "minutes"}`}
+                      </option>
+                    ))}
+                    {!(UNDO_HOLD_OPTIONS as readonly number[]).includes(undoSecs) && (
+                      <option value="custom">Custom ({formatHoldDuration(undoSecs)})</option>
+                    )}
+                  </select>
+                  <input
+                    type="number"
+                    className="prefs-recall-num"
+                    aria-label="Custom recall duration"
+                    min={0}
+                    max={recallUnit === "min" ? Math.floor(MAX_UNDO_HOLD_SECS / 60) : MAX_UNDO_HOLD_SECS}
+                    value={recallUnit === "min" ? Math.round(undoSecs / 60) : undoSecs}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      if (!Number.isFinite(raw)) return;
+                      const secs = Math.max(
+                        0,
+                        Math.min(MAX_UNDO_HOLD_SECS, Math.round(recallUnit === "min" ? raw * 60 : raw)),
+                      );
+                      setUndoSecs(secs);
+                      setUndoHoldSecs(secs);
+                    }}
+                  />
+                  <select
+                    className="prefs-recall-unit"
+                    aria-label="Recall duration unit"
+                    value={recallUnit}
+                    onChange={(e) => {
+                      const next = e.target.value as "sec" | "min";
+                      setRecallUnit(next);
+                      if (next === "min" && undoSecs > 0 && undoSecs < 60) {
+                        setUndoSecs(60);
+                        setUndoHoldSecs(60);
+                      }
+                    }}
+                  >
+                    <option value="sec">sec</option>
+                    <option value="min">min</option>
+                  </select>
+                </div>
+                <p className="prefs-note">
+                  Holds outgoing mail locally before SMTP delivery so you can recall it (up to 60 min).
+                </p>
               </div>
             </div>
           )}

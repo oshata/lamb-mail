@@ -341,12 +341,14 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Operation>> {
 /// it only shows once a `CreateMailbox` is queued.
 pub fn ready(conn: &Connection, account_id: i64, now: i64) -> Result<Vec<Operation>, StoreError> {
     // The earliest outstanding account-wide barrier, if any.
+    // Future-scheduled `Submit` rows must not block IMAP operations or earlier sends.
     let barrier: Option<i64> = conn.query_row(
         "SELECT MIN(seq) FROM operations
           WHERE account_id = ?1
             AND state IN ('Pending','InFlight')
-            AND mailbox_id IS NULL",
-        params![account_id],
+            AND mailbox_id IS NULL
+            AND NOT (kind = 'Submit' AND state = 'Pending' AND not_before IS NOT NULL AND not_before > ?2)",
+        params![account_id, now],
         |r| r.get(0),
     )?;
 
@@ -361,10 +363,42 @@ pub fn ready(conn: &Connection, account_id: i64, now: i64) -> Result<Vec<Operati
             AND o.seq = (SELECT MIN(seq) FROM operations x
                           WHERE x.account_id  =  o.account_id
                             AND x.mailbox_id IS o.mailbox_id
-                            AND x.state IN ('Pending','InFlight'))
+                            AND x.state IN ('Pending','InFlight')
+                            AND NOT (x.kind = 'Submit' AND x.state = 'Pending' AND x.not_before IS NOT NULL AND x.not_before > ?2))
           ORDER BY o.seq",
     )?;
     let rows = stmt.query_map(params![account_id, now, barrier], read_row)?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        if let Some(op) = row? {
+            out.push(op);
+        }
+    }
+    Ok(out)
+}
+
+/// Every due `Pending` `Submit` operation for an account, ordered by send time.
+///
+/// Unlike [`ready`], this deliberately does not apply per-mailbox FIFO
+/// head-of-line blocking: an email scheduled for tomorrow must never stall an
+/// email the user sends right now.
+pub fn ready_submits(
+    conn: &Connection,
+    account_id: i64,
+    now: i64,
+) -> Result<Vec<Operation>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, account_id, seq, mailbox_id, kind, target, payload,
+                idempotency_key, attempts, last_error
+           FROM operations
+          WHERE account_id = ?1
+            AND kind = 'Submit'
+            AND state = 'Pending'
+            AND (not_before IS NULL OR not_before <= ?2)
+          ORDER BY COALESCE(not_before, created_at) ASC, seq ASC",
+    )?;
+    let rows = stmt.query_map(params![account_id, now], read_row)?;
 
     let mut out = Vec::new();
     for row in rows {
@@ -906,5 +940,41 @@ mod tests {
 
         assert!(delete_failed(c, failed_del_id).unwrap());
         assert!(!delete_failed(c, failed_del_id).unwrap());
+    }
+
+    #[test]
+    fn a_future_scheduled_submit_does_not_block_later_submits_or_imap_ops() {
+        let (_d, s) = store();
+        let c = s.conn();
+        seed(c);
+
+        let future_a = enqueue(c, op(Some(1), OpKind::Submit, "a", "ka"), NOW)
+            .unwrap()
+            .id;
+        hold(c, future_a, NOW + 3600).unwrap();
+
+        let soon_b = enqueue(c, op(Some(1), OpKind::Submit, "b", "kb"), NOW)
+            .unwrap()
+            .id;
+        hold(c, soon_b, NOW + 10).unwrap();
+
+        let flag_op = enqueue(c, op(Some(1), OpKind::SetFlags, "m", "kf"), NOW)
+            .unwrap()
+            .id;
+
+        let imap_ready = ready(c, 1, NOW).unwrap();
+        assert_eq!(imap_ready.len(), 1);
+        assert_eq!(imap_ready[0].id, flag_op);
+
+        assert!(ready_submits(c, 1, NOW).unwrap().is_empty());
+
+        let due_b = ready_submits(c, 1, NOW + 10).unwrap();
+        assert_eq!(due_b.len(), 1);
+        assert_eq!(due_b[0].id, soon_b);
+
+        let due_both = ready_submits(c, 1, NOW + 3600).unwrap();
+        assert_eq!(due_both.len(), 2);
+        assert_eq!(due_both[0].id, soon_b);
+        assert_eq!(due_both[1].id, future_a);
     }
 }

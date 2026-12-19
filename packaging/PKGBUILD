@@ -1,6 +1,6 @@
 # Maintainer: oshata <78832578+oshata@users.noreply.github.com>
 pkgname=lamb-mail-appimage
-pkgver=0.2.3
+pkgver=0.2.4
 pkgrel=1
 pkgdesc="Fast, local-first email, calendar, and contacts client for Linux (AppImage)"
 arch=('x86_64' 'aarch64')

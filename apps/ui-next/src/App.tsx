@@ -4,12 +4,13 @@ import { MESSAGES } from "./lib/messages";
 import type { MessageBody } from "./ipc/MessageBody";
 import type { ImipInvite } from "./ipc/ImipInvite";
 import type { LinkClick } from "./ipc/LinkClick";
-import { allowRemoteFrom, archiveMessages, createMailbox, deleteMailbox, deleteMessages, discardSubmission, exportMessageEml, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, loadUnifiedMessages, markAllRead, markMessagesJunk, moveMessages, notifyDesktop, openAttachment, reconsentAccount, removeSmartMailbox, renameMailbox, reportReady, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, setMessagesFlags, syncNow, type Loaded, type UnifiedKind } from "./lib/store";
-import { getMarkReadDelayMs, getMinimizeOnClosePref, getNotificationsPref } from "./lib/prefs";
+import { allowRemoteFrom, archiveMessages, cancelSubmission, createMailbox, deleteMailbox, deleteMessages, discardSubmission, exportMessageEml, loadAccountStatus, loadBody, loadMailboxes, loadMessageImip, loadMessages, loadOutbox, loadSmartMailboxes, loadUnifiedMessages, markAllRead, markMessagesJunk, moveMessages, notifyDesktop, openAttachment, reconsentAccount, removeSmartMailbox, renameMailbox, reportReady, rescheduleSubmission, respondToImip, retrySubmission, runRulesOnMessages, saveAttachment, saveSmartMailbox, searchMessages, sendSubmissionNow, setMessagesFlags, syncNow, type Loaded, type UnifiedKind } from "./lib/store";
+import { formatHoldDuration, getMarkReadDelayMs, getMinimizeOnClosePref, getNotificationsPref } from "./lib/prefs";
 import type { OutboxEntry } from "./ipc/OutboxEntry";
 import { AssistantPanel } from "./components/AssistantPanel";
 import { CalendarView } from "./components/CalendarView";
 import { ContactsView } from "./components/ContactsView";
+import { OutboxView } from "./components/OutboxView";
 import { pageSize, useMessageWindow } from "./lib/window";
 import type { Sort } from "./ipc/Sort";
 import type { AccountStatus } from "./ipc/AccountStatus";
@@ -133,7 +134,33 @@ export function App() {
     filename: string;
     path: string;
   } | null>(null);
-  const [failedOutbox, setFailedOutbox] = useState<readonly OutboxEntry[]>([]);
+  const [outboxEntries, setOutboxEntries] = useState<readonly OutboxEntry[]>([]);
+  const [outboxNotice, setOutboxNotice] = useState<string | null>(null);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
+  const [dismissedRecallIds, setDismissedRecallIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const failedOutbox = useMemo(
+    () => outboxEntries.filter((o) => o.state === "Failed"),
+    [outboxEntries],
+  );
+  const pendingOutbox = useMemo(
+    () => outboxEntries.filter((o) => o.state === "Pending" || o.state === "InFlight"),
+    [outboxEntries],
+  );
+  const activeRecall = useMemo(() => {
+    for (const o of outboxEntries) {
+      if (o.state !== "Pending" || o.notBefore === null) continue;
+      const nb = Number(o.notBefore);
+      const created = Number(o.createdAt);
+      const id = Number(o.id);
+      if (nb > nowSec && nb - created <= 3600 && !dismissedRecallIds.has(id)) {
+        return o;
+      }
+    }
+    return undefined;
+  }, [outboxEntries, nowSec, dismissedRecallIds]);
   // ⚠ The mailbox the list queries. It was a hardcoded `1` until the sidebar
   // could select one, which meant the `mailbox_id` parameter existed and could
   // not be exercised.
@@ -152,7 +179,7 @@ export function App() {
     const st = await loadAccountStatus();
     if (st) setStatuses(st);
     const ob = await loadOutbox();
-    if (ob) setFailedOutbox(ob.filter((o) => o.state === "Failed"));
+    if (ob) setOutboxEntries(ob);
     // 03 §9 point 5's saved searches, for §215's own sidebar section.
     const sm = await loadSmartMailboxes();
     if (sm) setSmart(sm);
@@ -482,6 +509,109 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const ev = (window as unknown as {
+      __TAURI__?: { event?: { listen: (e: string, h: () => void) => Promise<() => void> } };
+    }).__TAURI__?.event;
+    if (!ev) return;
+    let off: (() => void) | undefined;
+    let live = true;
+    void ev
+      .listen("outbox:changed", () => {
+        void (async () => {
+          const ob = await loadOutbox();
+          if (ob && live) {
+            setOutboxEntries(ob);
+            setNowSec(Math.floor(Date.now() / 1000));
+          }
+        })();
+      })
+      .then((u) => {
+        off = u;
+      })
+      .catch((err: unknown) => {
+        console.error("outbox:changed: subscription failed", err);
+      });
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (pendingOutbox.length === 0) return;
+    let ticks = 0;
+    const t = setInterval(() => {
+      const nextNow = Math.floor(Date.now() / 1000);
+      setNowSec(nextNow);
+      ticks += 1;
+      const crossed = pendingOutbox.some(
+        (o) => o.notBefore !== null && Number(o.notBefore) <= nextNow,
+      );
+      if (crossed || ticks % 3 === 0) {
+        void loadOutbox().then((ob) => {
+          if (ob) setOutboxEntries(ob);
+        });
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [pendingOutbox]);
+
+  useEffect(() => {
+    if (!outboxNotice) return;
+    const t = setTimeout(() => setOutboxNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [outboxNotice]);
+
+  const refreshOutbox = useCallback(async () => {
+    const ob = await loadOutbox();
+    if (ob) setOutboxEntries(ob);
+    setNowSec(Math.floor(Date.now() / 1000));
+  }, []);
+
+  const onRecallSubmission = useCallback(
+    async (opId: number) => {
+      const ok = await cancelSubmission(opId, true);
+      await refreshOutbox();
+      setOutboxNotice(
+        ok ? "Message recalled and saved to Drafts." : "Too late to recall — already sending.",
+      );
+    },
+    [refreshOutbox],
+  );
+
+  const onSendSubmissionNow = useCallback(
+    async (opId: number) => {
+      await sendSubmissionNow(opId);
+      await refreshOutbox();
+    },
+    [refreshOutbox],
+  );
+
+  const onRescheduleSubmission = useCallback(
+    async (opId: number, sendAt: number) => {
+      await rescheduleSubmission(opId, sendAt);
+      await refreshOutbox();
+    },
+    [refreshOutbox],
+  );
+
+  const onRetrySubmission = useCallback(
+    async (opId: number) => {
+      const ok = await retrySubmission(opId);
+      if (ok) await refreshOutbox();
+    },
+    [refreshOutbox],
+  );
+
+  const onDiscardSubmission = useCallback(
+    async (opId: number) => {
+      const ok = await discardSubmission(opId);
+      if (ok) await refreshOutbox();
+    },
+    [refreshOutbox],
+  );
+
   // 04 §6 / 03 §9 — a store-backed search replaces the list.
   //
   // ⚠⚠ Only on the STORE-BACKED path. The fixture list is filtered in the
@@ -563,6 +693,7 @@ export function App() {
     // asserts something about the list that is no longer true.
     setOpenSmart(undefined);
     setUnifiedView(null);
+    setScheduledOpen(false);
     const scoped = scopedQuery;
     void searchMessages(scoped, 0, 200).then((r) => {
       // ⚠ A stale response must not overwrite a newer one: typing produces a
@@ -586,6 +717,7 @@ export function App() {
   const onSelectMailbox = useCallback((id: number, label: string) => {
     setMailbox({ id, label });
     setUnifiedView(null);
+    setScheduledOpen(false);
     // ⚠ Leaving the smart mailbox too. Selecting a real mailbox is leaving the
     // saved search, and a row left highlighted would claim otherwise.
     setOpenSmart(undefined);
@@ -596,12 +728,21 @@ export function App() {
 
   const onSelectUnified = useCallback((kind: UnifiedKind) => {
     setUnifiedView(kind);
+    setScheduledOpen(false);
     setOpenSmart(undefined);
     setQuery(EMPTY_QUERY);
     void loadUnifiedMessages(kind, "dateReceived", 0, 200).then((p) => {
       if (p) setLoaded(p);
     });
   }, []);
+
+  const onSelectScheduled = useCallback(() => {
+    setScheduledOpen(true);
+    setUnifiedView(null);
+    setOpenSmart(undefined);
+    setQuery(EMPTY_QUERY);
+    void refreshOutbox();
+  }, [refreshOutbox]);
 
   const onMarkAllReadMailbox = useCallback(
     (mailboxId: number) => {
@@ -656,6 +797,7 @@ export function App() {
     const id = Number(m.id);
     setQuery(EMPTY_QUERY);
     setUnifiedView(null);
+    setScheduledOpen(false);
     setOpenSmart(id);
     setNaming(undefined);
     void searchMessages(m.predicate, 0, 200).then((r) => {
@@ -1667,7 +1809,7 @@ export function App() {
           // mailbox can be named "", so it matches nothing by construction.
           selected={
             source === "store"
-              ? openSmart !== undefined || unifiedView !== null || !queryIsEmpty(query)
+              ? openSmart !== undefined || unifiedView !== null || scheduledOpen || !queryIsEmpty(query)
                 ? ""
                 : mailbox.label
               : "All Inboxes"
@@ -1680,6 +1822,9 @@ export function App() {
                 onCreateMailbox,
                 unifiedView,
                 onSelectUnified,
+                scheduledOpen,
+                scheduledCount: pendingOutbox.length,
+                onSelectScheduled,
                 onMarkAllReadMailbox,
                 onRenameMailbox,
                 onDeleteMailbox,
@@ -1760,6 +1905,19 @@ export function App() {
             }}
           />
         )}
+        {scheduledOpen && source === "store" ? (
+          <OutboxView
+            entries={outboxEntries}
+            nowSec={nowSec}
+            onRecall={onRecallSubmission}
+            onSendNow={onSendSubmissionNow}
+            onReschedule={onRescheduleSubmission}
+            onRetry={onRetrySubmission}
+            onDiscard={onDiscardSubmission}
+            onOpenCompose={() => openCompose()}
+          />
+        ) : (
+          <>
         <MessageList
           {...(virtualWindow ? { window: virtualWindow } : {})}
           messages={messages}
@@ -1801,6 +1959,8 @@ export function App() {
           onForward={onForwardSelected}
           {...(source === "store" ? { onExportEml: exportMessageEml } : {})}
         />
+          </>
+        )}
         {assistantOpen && (
           <AssistantPanel
             selectedMessageId={selectedId}
@@ -1816,6 +1976,63 @@ export function App() {
         )}
       </div>
 
+      {activeRecall && (
+        <div className="linkbar" role="status">
+          <div className="linkbar-note">
+            Sending &ldquo;{activeRecall.subject || "(No subject)"}&rdquo; in{" "}
+            {formatHoldDuration(Number(activeRecall.notBefore) - nowSec)}
+          </div>
+          <button
+            type="button"
+            className="blocked-btn"
+            onClick={() => void onRecallSubmission(Number(activeRecall.id))}
+          >
+            Recall
+          </button>
+          <button
+            type="button"
+            className="blocked-btn"
+            onClick={() => void onSendSubmissionNow(Number(activeRecall.id))}
+          >
+            Send Now
+          </button>
+          <button
+            type="button"
+            className="blocked-btn"
+            aria-label="Dismiss recall bar"
+            onClick={() => {
+              const id = Number(activeRecall.id);
+              setDismissedRecallIds((prev) => new Set(prev).add(id));
+            }}
+          >
+            &times;
+          </button>
+        </div>
+      )}
+
+      {outboxNotice && (
+        <div className="linkbar" role="status">
+          <div className="linkbar-note">{outboxNotice}</div>
+          <button
+            type="button"
+            className="blocked-btn"
+            onClick={() => {
+              setOutboxNotice(null);
+              openCompose();
+            }}
+          >
+            Compose
+          </button>
+          <button
+            type="button"
+            className="blocked-btn"
+            onClick={() => setOutboxNotice(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {failedOutbox.length > 0 && (
         <div className="linkbar" role="alert">
           <div className="linkbar-note">
@@ -1828,11 +2045,7 @@ export function App() {
             onClick={() => {
               const first = failedOutbox[0];
               if (!first) return;
-              void retrySubmission(Number(first.id)).then((ok) => {
-                if (ok) {
-                  setFailedOutbox((xs) => xs.filter((x) => x.id !== first.id));
-                }
-              });
+              void onRetrySubmission(Number(first.id));
             }}
           >
             Retry
@@ -1843,11 +2056,7 @@ export function App() {
             onClick={() => {
               const first = failedOutbox[0];
               if (!first) return;
-              void discardSubmission(Number(first.id)).then((ok) => {
-                if (ok) {
-                  setFailedOutbox((xs) => xs.filter((x) => x.id !== first.id));
-                }
-              });
+              void onDiscardSubmission(Number(first.id));
             }}
           >
             Delete
@@ -2001,7 +2210,7 @@ export function App() {
             aria-label="About Lamb Mail"
           >
             <h2>Lamb Mail</h2>
-            <p className="about-ver">Version 0.2.3</p>
+            <p className="about-ver">Version 0.2.4</p>
             <p className="about-desc">
               Local-first desktop email, calendar, and contacts for Linux.
             </p>

@@ -17,7 +17,17 @@ export const MARK_READ_DELAY_OPTIONS = [
 ] as const;
 
 export const DEFAULT_UNDO_HOLD_SECS = 10;
-export const UNDO_HOLD_OPTIONS = [0, 5, 10, 20, 30] as const;
+export const MAX_UNDO_HOLD_SECS = 3600;
+export const UNDO_HOLD_OPTIONS = [0, 5, 10, 30, 60, 120, 300, 600] as const;
+
+export function formatHoldDuration(secs: number): string {
+  const s = Math.max(0, Math.round(secs));
+  if (s === 0) return "Off";
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem === 0 ? `${m}m` : `${m}m ${rem}s`;
+}
 
 export type ListDensity = "comfortable" | "compact";
 export type BackdropTint = "sunset" | "neutral" | "ocean" | "forest" | "amber";
@@ -43,7 +53,7 @@ export function getUndoHoldSecs(): number {
     const raw = localStorage.getItem(UNDO_KEY);
     if (raw === null) return DEFAULT_UNDO_HOLD_SECS;
     const n = Number(raw);
-    if (Number.isInteger(n) && n >= 0 && n <= 30) return n;
+    if (Number.isInteger(n) && n >= 0 && n <= MAX_UNDO_HOLD_SECS) return n;
   } catch {
     // localStorage unavailable
   }
@@ -51,7 +61,7 @@ export function getUndoHoldSecs(): number {
 }
 
 export function setUndoHoldSecs(secs: number): void {
-  const clamped = Math.max(0, Math.min(30, Math.round(secs)));
+  const clamped = Math.max(0, Math.min(MAX_UNDO_HOLD_SECS, Math.round(secs)));
   try {
     localStorage.setItem(UNDO_KEY, String(clamped));
   } catch {

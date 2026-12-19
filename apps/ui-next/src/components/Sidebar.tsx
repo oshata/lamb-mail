@@ -173,6 +173,9 @@ interface Props {
   readonly onMarkAllReadMailbox?: (mailboxId: number) => void;
   readonly onRenameMailbox?: (mailboxId: number, newName: string) => Promise<void>;
   readonly onDeleteMailbox?: (mailboxId: number) => Promise<void>;
+  readonly scheduledOpen?: boolean;
+  readonly scheduledCount?: number;
+  readonly onSelectScheduled?: () => void;
 }
 
 const ROLE_ICON: Record<string, IconName> = {
@@ -421,7 +424,7 @@ export function Sidebar(p: Props) {
           className="row"
           role="button"
           tabIndex={0}
-          aria-selected={p.unifiedView === "all_inboxes"}
+          aria-selected={!p.scheduledOpen && p.unifiedView === "all_inboxes"}
           onClick={() => p.onSelectUnified!("all_inboxes")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -454,7 +457,7 @@ export function Sidebar(p: Props) {
               className="row kid"
               role="button"
               tabIndex={0}
-              aria-selected={!p.unifiedView && p.selected === ib.name}
+              aria-selected={!p.unifiedView && !p.scheduledOpen && p.selected === ib.name}
               onClick={() => p.onSelect?.(ib.id, ib.name)}
             >
               <Icon name="inbox" />
@@ -470,7 +473,7 @@ export function Sidebar(p: Props) {
           className="row"
           role="button"
           tabIndex={0}
-          aria-selected={p.unifiedView === "flagged"}
+          aria-selected={!p.scheduledOpen && p.unifiedView === "flagged"}
           onClick={() => p.onSelectUnified!("flagged")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -487,7 +490,7 @@ export function Sidebar(p: Props) {
           className="row"
           role="button"
           tabIndex={0}
-          aria-selected={p.unifiedView === "unread"}
+          aria-selected={!p.scheduledOpen && p.unifiedView === "unread"}
           onClick={() => p.onSelectUnified!("unread")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -500,6 +503,30 @@ export function Sidebar(p: Props) {
           <span className="lbl">Unread</span>
         </div>,
       );
+      if (p.onSelectScheduled) {
+        out.push(
+          <div
+            key="fav-scheduled"
+            className="row"
+            role="button"
+            tabIndex={0}
+            aria-selected={Boolean(p.scheduledOpen)}
+            onClick={() => p.onSelectScheduled!()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                p.onSelectScheduled!();
+              }
+            }}
+          >
+            <Icon name="clock" />
+            <span className="lbl">Scheduled</span>
+            {(p.scheduledCount ?? 0) > 0 && (
+              <span className="count">{p.scheduledCount}</span>
+            )}
+          </div>,
+        );
+      }
     }
     const smartRows = p.smart ?? [];
     if (smartRows.length > 0 || p.searchResults || p.naming) {
@@ -823,7 +850,7 @@ export function Sidebar(p: Props) {
             className={`row${dropTargetId === b.id ? " drop-target" : ""}`}
             role="button"
             tabIndex={0}
-            aria-selected={!p.unifiedView && p.selected === b.name}
+            aria-selected={!p.unifiedView && !p.scheduledOpen && p.selected === b.name}
             data-mailbox={b.id}
             onClick={() => p.onSelect?.(b.id, b.name)}
             onContextMenu={(e) => {

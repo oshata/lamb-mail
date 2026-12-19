@@ -190,16 +190,23 @@ pub fn enqueue_sent_append(
     Ok(Some((out.id, sent_id)))
 }
 
-pub const MAX_UNDO_HOLD_SECS: u32 = 30;
+pub const MAX_UNDO_HOLD_SECS: u32 = 3600;
+pub const MAX_SCHEDULE_AHEAD_SECS: i64 = 366 * 24 * 3600;
 
-/// Enqueue a submission, optionally held for `hold_secs` (clamped to [`MAX_UNDO_HOLD_SECS`]).
-pub fn enqueue_submission_held(
+/// Enqueue a submission, optionally scheduled for `send_at` (unix secs) or held
+/// for `hold_secs` (clamped to [`MAX_UNDO_HOLD_SECS`]).
+///
+/// A future `send_at` takes precedence over `hold_secs` and is clamped to
+/// [`MAX_SCHEDULE_AHEAD_SECS`] ahead of `now`.
+#[allow(clippy::too_many_arguments)]
+pub fn enqueue_submission_scheduled(
     conn: &Connection,
     account_id: i64,
     env: &Envelope,
     message: &[u8],
     idempotency_key: Option<String>,
     now: i64,
+    send_at: Option<i64>,
     hold_secs: u32,
 ) -> Result<operations::EnqueueOutcome, EnqueueError> {
     if env.to.iter().all(|r| r.trim().is_empty()) {
@@ -219,7 +226,14 @@ pub fn enqueue_submission_held(
         format!("submit:{}", lm_blob::hash(&buf))
     });
 
-    let hold = hold_secs.min(MAX_UNDO_HOLD_SECS);
+    let not_before: Option<i64> = match send_at {
+        Some(ts) if ts > now => Some(ts.min(now.saturating_add(MAX_SCHEDULE_AHEAD_SECS))),
+        _ if hold_secs > 0 => {
+            Some(now.saturating_add(i64::from(hold_secs.min(MAX_UNDO_HOLD_SECS))))
+        }
+        _ => None,
+    };
+
     let tx = conn.unchecked_transaction().map_err(StoreError::from)?;
     let out = operations::enqueue(
         &tx,
@@ -233,11 +247,35 @@ pub fn enqueue_submission_held(
         },
         now,
     )?;
-    if hold > 0 && out.coalesced_into.is_none() {
-        operations::hold(&tx, out.id, now + hold as i64)?;
+    if let Some(ts) = not_before {
+        if out.coalesced_into.is_none() {
+            operations::hold(&tx, out.id, ts)?;
+        }
     }
     tx.commit().map_err(StoreError::from)?;
     Ok(out)
+}
+
+/// Enqueue a submission, optionally held for `hold_secs` (clamped to [`MAX_UNDO_HOLD_SECS`]).
+pub fn enqueue_submission_held(
+    conn: &Connection,
+    account_id: i64,
+    env: &Envelope,
+    message: &[u8],
+    idempotency_key: Option<String>,
+    now: i64,
+    hold_secs: u32,
+) -> Result<operations::EnqueueOutcome, EnqueueError> {
+    enqueue_submission_scheduled(
+        conn,
+        account_id,
+        env,
+        message,
+        idempotency_key,
+        now,
+        None,
+        hold_secs,
+    )
 }
 
 /// Put one composed message on the queue.
@@ -262,7 +300,7 @@ pub fn enqueue_submission(
     enqueue_submission_held(conn, account_id, env, message, idempotency_key, now, 0)
 }
 
-/// Cancel a held `Pending` `Submit` operation (Undo Send).
+/// Cancel a held `Pending` `Submit` operation (Undo Send / Recall).
 ///
 /// ⚠ Restricts to `kind = 'Submit' AND state = 'Pending'` so a webview caller
 /// cannot delete arbitrary IMAP queue rows or in-flight submissions.
@@ -272,6 +310,161 @@ pub fn cancel_submission(conn: &Connection, op_id: i64) -> Result<bool, StoreErr
         [op_id],
     )?;
     Ok(n == 1)
+}
+
+/// Immediately release a held or scheduled `Pending` `Submit` row for dispatch.
+pub fn send_submission_now(conn: &Connection, op_id: i64) -> Result<bool, StoreError> {
+    let n = conn.execute(
+        "UPDATE operations
+            SET not_before = NULL
+          WHERE id = ?1 AND kind = 'Submit' AND state = 'Pending'",
+        [op_id],
+    )?;
+    Ok(n == 1)
+}
+
+/// Reschedule a `Pending` `Submit` row to send at `send_at` (clamped to `[now, now + MAX_SCHEDULE_AHEAD_SECS]`).
+pub fn reschedule_submission(
+    conn: &Connection,
+    op_id: i64,
+    send_at: i64,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let target_ts = send_at
+        .max(now)
+        .min(now.saturating_add(MAX_SCHEDULE_AHEAD_SECS));
+    let n = conn.execute(
+        "UPDATE operations
+            SET not_before = ?2
+          WHERE id = ?1 AND kind = 'Submit' AND state = 'Pending'",
+        rusqlite::params![op_id, target_ts],
+    )?;
+    Ok(n == 1)
+}
+
+fn split_addr_header(raw: Option<(String, lm_mime::Quirks)>) -> Vec<String> {
+    let Some((val, _)) = raw else {
+        return Vec::new();
+    };
+    val.split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("undisclosed-recipients:;"))
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Recall a `Pending` `Submit` row and save its headers/body into local `drafts`.
+///
+/// Atomically deletes the queued submission and inserts a draft in a single
+/// transaction so a recalled message is never silently lost.
+pub fn cancel_submission_to_draft(
+    conn: &Connection,
+    op_id: i64,
+    now: i64,
+) -> Result<bool, StoreError> {
+    use rusqlite::OptionalExtension;
+    let tx = conn.unchecked_transaction().map_err(StoreError::from)?;
+    let row: Option<(i64, String, Vec<u8>)> = tx
+        .query_row(
+            "SELECT account_id, target, payload
+               FROM operations
+              WHERE id = ?1 AND kind = 'Submit' AND state = 'Pending'",
+            [op_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((account_id, target, payload)) = row else {
+        return Ok(false);
+    };
+    let deleted = tx.execute(
+        "DELETE FROM operations WHERE id = ?1 AND kind = 'Submit' AND state = 'Pending'",
+        [op_id],
+    )?;
+    if deleted != 1 {
+        return Ok(false);
+    }
+
+    let headers = lm_mime::parse_headers(&payload, lm_mime::Limits::default());
+    let subject = headers
+        .decoded("subject")
+        .map(|(s, _)| s)
+        .unwrap_or_default();
+    let in_reply_to = headers
+        .decoded("in-reply-to")
+        .map(|(s, _)| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let references_hdr = headers
+        .decoded("references")
+        .map(|(s, _)| s.trim().to_string())
+        .unwrap_or_default();
+
+    let to_hdr_present = headers.get("to").is_some();
+    let mut to_list = split_addr_header(headers.decoded("to"));
+    let cc_list = split_addr_header(headers.decoded("cc"));
+    let env_recipients = Envelope::parse(&target).map(|e| e.to).unwrap_or_default();
+    let mut bcc_list = Vec::new();
+    let mut seen: std::collections::HashSet<String> = to_list
+        .iter()
+        .chain(cc_list.iter())
+        .map(|a| a.to_ascii_lowercase())
+        .collect();
+    for addr in env_recipients {
+        let trimmed = addr.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if seen.insert(trimmed.to_ascii_lowercase()) {
+            bcc_list.push(trimmed.to_string());
+        }
+    }
+    if to_list.is_empty() && cc_list.is_empty() && !bcc_list.is_empty() && !to_hdr_present {
+        to_list = std::mem::take(&mut bcc_list);
+    }
+
+    let msg = lm_mime::parse_message(&payload, lm_mime::Limits::default());
+    let walked = msg.root.walk();
+    let mut budget = 2 * 1024 * 1024;
+    let body_plain = walked
+        .iter()
+        .find(|p| p.content_type.full() == "text/plain")
+        .map(|part| {
+            let (bytes, _) = lm_mime::decode_body(&payload, part, &mut budget);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+        .unwrap_or_default();
+    let body_html = walked
+        .iter()
+        .find(|p| p.content_type.full() == "text/html")
+        .map(|part| {
+            let (bytes, _) = lm_mime::decode_body(&payload, part, &mut budget);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+        .filter(|h| !h.trim().is_empty());
+
+    let to_addrs = serde_json::to_string(&to_list).unwrap_or_else(|_| "[]".into());
+    let cc_addrs = serde_json::to_string(&cc_list).unwrap_or_else(|_| "[]".into());
+    let bcc_addrs = serde_json::to_string(&bcc_list).unwrap_or_else(|_| "[]".into());
+    let rich_text = body_html.is_some();
+
+    lm_store::drafts::upsert(
+        &tx,
+        &lm_store::drafts::NewOrUpdateDraft {
+            id: None,
+            account_id,
+            to_addrs,
+            cc_addrs,
+            bcc_addrs,
+            subject,
+            body_plain,
+            body_html,
+            rich_text,
+            in_reply_to,
+            references_hdr,
+        },
+        now,
+    )?;
+    tx.commit().map_err(StoreError::from)?;
+    Ok(true)
 }
 
 /// Outbound queue item surfaced to the UI when pending, in-flight, or permanently failed.
@@ -287,16 +480,17 @@ pub struct OutboxEntry {
     pub attempts: u32,
     pub last_error: Option<String>,
     pub created_at: i64,
+    pub not_before: Option<i64>,
 }
 
-/// List outbound `Submit` rows (failed first, then in-flight, then pending).
+/// List outbound `Submit` rows (failed first, then in-flight, then pending ordered by send time).
 pub fn list_outbox(conn: &Connection) -> Result<Vec<OutboxEntry>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT id, account_id, target, payload, state, attempts, last_error, created_at
+        "SELECT id, account_id, target, payload, state, attempts, last_error, created_at, not_before
            FROM operations
           WHERE kind = 'Submit' AND state IN ('Pending', 'InFlight', 'Failed')
           ORDER BY CASE state WHEN 'Failed' THEN 0 WHEN 'InFlight' THEN 1 ELSE 2 END,
-                   created_at DESC, id DESC",
+                   COALESCE(not_before, created_at) ASC, id ASC",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok((
@@ -308,12 +502,14 @@ pub fn list_outbox(conn: &Connection) -> Result<Vec<OutboxEntry>, StoreError> {
             r.get::<_, u32>(5)?,
             r.get::<_, Option<String>>(6)?,
             r.get::<_, i64>(7)?,
+            r.get::<_, Option<i64>>(8)?,
         ))
     })?;
 
     let mut out = Vec::new();
     for row in rows {
-        let (id, account_id, target, payload, state, attempts, last_error, created_at) = row?;
+        let (id, account_id, target, payload, state, attempts, last_error, created_at, not_before) =
+            row?;
         let to = Envelope::parse(&target).map(|e| e.to).unwrap_or_default();
         let headers = lm_mime::parse_headers(&payload, lm_mime::Limits::default());
         let subject = headers
@@ -329,6 +525,7 @@ pub fn list_outbox(conn: &Connection) -> Result<Vec<OutboxEntry>, StoreError> {
             attempts,
             last_error,
             created_at,
+            not_before,
         });
     }
     Ok(out)
@@ -573,7 +770,7 @@ pub fn submit_once<F>(
 where
     F: FnMut(&Envelope, &[u8]) -> Result<(), SendError>,
 {
-    let rows = operations::ready(conn, account_id, now)?;
+    let rows = operations::ready_submits(conn, account_id, now)?;
     dispatch_rows(&ConnQueue(conn), rows, now, send)
 }
 
@@ -909,7 +1106,7 @@ pub fn run_account_once(
     let Some(sub) = sub else { return Ok(None) };
 
     let rows = reader
-        .read_blocking(&token, move |conn| operations::ready(conn, id, now))
+        .read_blocking(&token, move |conn| operations::ready_submits(conn, id, now))
         .map_err(|e| e.to_string())?;
     // ❗ Checked BEFORE the keyring is touched. Asking for a secret when there
     // is nothing to send would provoke an unlock prompt for no reason — the
@@ -2143,5 +2340,127 @@ mod tests {
         assert!(!discard_submission(conn, pending_op.id).expect("discard pending"));
         operations::fail(conn, failed_op.id, "550 again").expect("fail again");
         assert!(discard_submission(conn, failed_op.id).expect("discard failed"));
+    }
+
+    #[test]
+    fn scheduled_send_and_long_recall_hold_respect_not_before() {
+        let (_d, store) = store();
+        let conn = store.conn();
+        seed(conn);
+        let env = Envelope {
+            from: "me@e.test".into(),
+            to: vec!["you@e.test".into()],
+        };
+        let send_at = NOW + 7200;
+        let sched = enqueue_submission_scheduled(
+            conn,
+            1,
+            &env,
+            b"From: me@e.test\r\nSubject: Later\r\n\r\nhi\r\n",
+            Some("sched-1".into()),
+            NOW,
+            Some(send_at),
+            0,
+        )
+        .expect("enqueue scheduled");
+
+        let held = enqueue_submission_scheduled(
+            conn,
+            1,
+            &env,
+            b"From: me@e.test\r\nSubject: LongHold\r\n\r\nhi\r\n",
+            Some("hold-long-1".into()),
+            NOW,
+            None,
+            9999,
+        )
+        .expect("enqueue clamped long hold");
+
+        let outbox = list_outbox(conn).expect("list outbox");
+        let sched_row = outbox.iter().find(|o| o.id == sched.id).expect("sched row");
+        assert_eq!(sched_row.not_before, Some(send_at));
+        let held_row = outbox.iter().find(|o| o.id == held.id).expect("held row");
+        assert_eq!(
+            held_row.not_before,
+            Some(NOW + i64::from(MAX_UNDO_HOLD_SECS))
+        );
+
+        assert!(operations::ready_submits(conn, 1, NOW + 3599)
+            .expect("ready_submits")
+            .is_empty());
+        let ready_held = operations::ready_submits(conn, 1, NOW + 3600).expect("ready_submits");
+        assert_eq!(ready_held.len(), 1);
+        assert_eq!(ready_held[0].id, held.id);
+
+        let ready_both = operations::ready_submits(conn, 1, send_at).expect("ready_submits");
+        assert_eq!(ready_both.len(), 2);
+        assert_eq!(ready_both[0].id, held.id);
+        assert_eq!(ready_both[1].id, sched.id);
+
+        // Reschedule pushes outbox deadline forward and rejects non-pending rows.
+        let rescheduled_at = NOW + 10_000;
+        assert!(reschedule_submission(conn, sched.id, rescheduled_at, NOW).expect("reschedule"));
+        assert!(operations::ready_submits(conn, 1, send_at)
+            .expect("ready_submits")
+            .iter()
+            .all(|r| r.id != sched.id));
+        assert!(send_submission_now(conn, sched.id).expect("send now"));
+        assert!(operations::ready_submits(conn, 1, NOW)
+            .expect("ready_submits")
+            .iter()
+            .any(|r| r.id == sched.id));
+
+        assert!(operations::mark_in_flight(conn, sched.id).expect("claim"));
+        assert!(
+            !reschedule_submission(conn, sched.id, rescheduled_at, NOW).expect("refuse in-flight")
+        );
+        assert!(!send_submission_now(conn, sched.id).expect("refuse in-flight"));
+    }
+
+    #[test]
+    fn cancel_submission_to_draft_restores_message_and_refuses_in_flight() {
+        let (_d, store) = store();
+        let conn = store.conn();
+        seed(conn);
+        let env = Envelope {
+            from: "me@e.test".into(),
+            to: vec!["alice@e.test".into(), "secret@e.test".into()],
+        };
+        let raw = b"From: me@e.test\r\nTo: alice@e.test\r\nSubject: Recall Me\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello draft body\r\n";
+        let op = enqueue_submission_scheduled(
+            conn,
+            1,
+            &env,
+            raw,
+            Some("recall-draft-1".into()),
+            NOW,
+            None,
+            600,
+        )
+        .expect("enqueue");
+
+        assert!(cancel_submission_to_draft(conn, op.id, NOW + 5).expect("recall"));
+        assert!(list_outbox(conn).expect("outbox").is_empty());
+        let drafts = lm_store::drafts::list(conn, 50).expect("drafts");
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].subject, "Recall Me");
+        assert!(drafts[0].to_addrs.contains("alice@e.test"));
+        assert!(drafts[0].bcc_addrs.contains("secret@e.test"));
+        assert!(drafts[0].body_plain.contains("Hello draft body"));
+
+        let inflight = enqueue_submission_scheduled(
+            conn,
+            1,
+            &env,
+            raw,
+            Some("recall-inflight-1".into()),
+            NOW,
+            None,
+            600,
+        )
+        .expect("enqueue inflight");
+        assert!(operations::mark_in_flight(conn, inflight.id).expect("claim"));
+        assert!(!cancel_submission_to_draft(conn, inflight.id, NOW + 5).expect("refuse"));
+        assert_eq!(lm_store::drafts::list(conn, 50).expect("drafts").len(), 1);
     }
 }

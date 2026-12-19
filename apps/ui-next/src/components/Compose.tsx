@@ -3,7 +3,7 @@ import { Icon } from "./Icon";
 import { WindowControls, type WinAction } from "./WindowControls";
 import { buttonLayout, callHost, modifierDefault, windowCommand } from "../lib/host";
 import { matchShortcut } from "../lib/shortcuts";
-import { getUndoHoldSecs } from "../lib/prefs";
+import { formatHoldDuration, getUndoHoldSecs } from "../lib/prefs";
 import { evaluateComposeSafety } from "../lib/composeSafety";
 import { suggestRecipients } from "../lib/store";
 import type { AccountStatus } from "../ipc/AccountStatus";
@@ -271,8 +271,15 @@ export function Compose() {
   const [undo, setUndo] = useState<{
     opId: number;
     remaining: number;
+    scheduledAt?: number;
     snapshot: DraftSnapshot;
   } | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [customSendAt, setCustomSendAt] = useState(() => {
+    const d = new Date(Date.now() + 3600 * 1000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // ⚠⚠ The account is FETCHED, not assumed. This window showed a hard-coded
   // "Lucas Rose <lucas@me.com>" from the day it was drawn — placeholder text in
@@ -500,10 +507,11 @@ export function Compose() {
     const current = undo;
     const cancelled = await callHost<boolean>("cancel_submission", {
       opId: current.opId,
+      saveAsDraft: false,
     });
     setUndo(null);
     if (!cancelled) {
-      setStatus("Too late to undo \u2014 already sending");
+      setStatus("Too late to recall \u2014 already sending");
       return;
     }
     const s = current.snapshot;
@@ -523,9 +531,19 @@ export function Compose() {
       if (s.richText) bodyRef.current.innerHTML = s.html;
       else bodyRef.current.innerText = s.text;
     }
-    setStatus("Send cancelled");
+    setStatus("Message recalled");
     markDirty();
   }, [undo, markDirty]);
+
+  const sendNowFromUndo = useCallback(async () => {
+    if (!undo) return;
+    const current = undo;
+    const sent = await callHost<boolean>("send_submission_now", {
+      opId: current.opId,
+    });
+    setUndo(null);
+    setStatus(sent ? "Queued to send" : "Already sending");
+  }, [undo]);
 
   const saveCurrentDraft = useCallback(
     async (syncRemote: boolean) => {
@@ -658,7 +676,7 @@ export function Compose() {
   }, [draftId]);
 
   const send = useCallback(
-    async (skipSafety = false) => {
+    async (skipSafety = false, sendAtUnix?: number) => {
       if (sending) return;
       // ⚠ Whatever is still in the input counts as a recipient. Requiring the
       // user to press Enter first loses the address they just typed, silently.
@@ -706,10 +724,13 @@ export function Compose() {
       inReplyTo,
       references,
     };
-    const holdSecs = getUndoHoldSecs();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const isScheduled = typeof sendAtUnix === "number" && sendAtUnix > nowSec;
+    const holdSecs = isScheduled ? 0 : getUndoHoldSecs();
     setSending(true);
     setUndo(null);
-    setStatus("Queueing\u2026");
+    setScheduleOpen(false);
+    setStatus(isScheduled ? "Scheduling\u2026" : "Queueing\u2026");
     try {
       const opId = await callHost<number>("compose_and_queue", {
         accountId: account.id,
@@ -728,6 +749,7 @@ export function Compose() {
         inReplyTo,
         references,
         holdSecs,
+        sendAt: isScheduled ? sendAtUnix : null,
       });
       setRecipients([]);
       setRaw("");
@@ -748,9 +770,17 @@ export function Compose() {
         setDraftId(null);
       }
       setDirtyTick(0);
-      if (holdSecs > 0 && opId !== undefined) {
+      if (isScheduled && opId !== undefined) {
+        setUndo({
+          opId: Number(opId),
+          remaining: sendAtUnix - nowSec,
+          scheduledAt: sendAtUnix,
+          snapshot,
+        });
+        setStatus(`Scheduled for ${new Date(sendAtUnix * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
+      } else if (holdSecs > 0 && opId !== undefined) {
         setUndo({ opId: Number(opId), remaining: holdSecs, snapshot });
-        setStatus(`Sending in ${holdSecs}s`);
+        setStatus(`Sending in ${formatHoldDuration(holdSecs)}`);
       } else {
         // ⚠⚠ "Queued", not "Sent", and the difference is the whole point of §7's
         // queue: the row is durable and the dispatcher sends it, so this window
@@ -864,6 +894,101 @@ export function Compose() {
             }}
           >
             Send
+          </span>
+          <span className="schedule-anchor">
+            <span
+              className="tb btn-schedule"
+              role="button"
+              tabIndex={0}
+              aria-label="Send Later"
+              aria-expanded={scheduleOpen}
+              title="Schedule send for later"
+              onClick={() => setScheduleOpen((o) => !o)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setScheduleOpen((o) => !o);
+                }
+              }}
+            >
+              <Icon name="clock" size={14} />
+            </span>
+            {scheduleOpen && (
+              <div className="schedule-popover" role="dialog" aria-label="Schedule send">
+                <div className="schedule-title">Send Later</div>
+                <button
+                  type="button"
+                  className="schedule-opt"
+                  onClick={() => void send(false, Math.floor(Date.now() / 1000) + 3600)}
+                >
+                  In 1 hour
+                </button>
+                <button
+                  type="button"
+                  className="schedule-opt"
+                  onClick={() => {
+                    const d = new Date();
+                    if (d.getHours() < 17) {
+                      d.setHours(18, 0, 0, 0);
+                    } else {
+                      d.setTime(d.getTime() + 3 * 3600 * 1000);
+                    }
+                    void send(false, Math.floor(d.getTime() / 1000));
+                  }}
+                >
+                  Later today
+                </button>
+                <button
+                  type="button"
+                  className="schedule-opt"
+                  onClick={() => {
+                    const d = new Date();
+                    d.setDate(d.getDate() + 1);
+                    d.setHours(9, 0, 0, 0);
+                    void send(false, Math.floor(d.getTime() / 1000));
+                  }}
+                >
+                  Tomorrow morning (9:00 AM)
+                </button>
+                <button
+                  type="button"
+                  className="schedule-opt"
+                  onClick={() => {
+                    const d = new Date();
+                    const daysUntilMon = ((8 - d.getDay()) % 7) || 7;
+                    d.setDate(d.getDate() + daysUntilMon);
+                    d.setHours(9, 0, 0, 0);
+                    void send(false, Math.floor(d.getTime() / 1000));
+                  }}
+                >
+                  Monday morning (9:00 AM)
+                </button>
+                <div className="schedule-custom">
+                  <input
+                    type="datetime-local"
+                    aria-label="Custom send date and time"
+                    value={customSendAt}
+                    onChange={(e) => setCustomSendAt(e.currentTarget.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn-undo"
+                    onClick={() => {
+                      const ms = Date.parse(customSendAt);
+                      const ts = Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+                      if (ts <= Math.floor(Date.now() / 1000)) {
+                        setStatus("Pick a future date and time");
+                        setScheduleOpen(false);
+                        return;
+                      }
+                      void send(false, ts);
+                    }}
+                  >
+                    Schedule
+                  </button>
+                </div>
+              </div>
+            )}
           </span>
         </span>
         <WindowControls side={wm.side} order={wm.order} onAction={onWindowAction} />
@@ -1093,15 +1218,30 @@ export function Compose() {
             </button>
           </>
         )}
-        <span id="c-draft">{undo ? `Sending in ${undo.remaining}s` : status}</span>
+        <span id="c-draft">
+          {undo
+            ? undo.scheduledAt
+              ? `Scheduled for ${new Date(undo.scheduledAt * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+              : `Sending in ${formatHoldDuration(undo.remaining)}`
+            : status}
+        </span>
         {undo && (
-          <button
-            type="button"
-            className="btn-undo"
-            onClick={() => void cancelUndo()}
-          >
-            Undo
-          </button>
+          <>
+            <button
+              type="button"
+              className="btn-draft"
+              onClick={() => void sendNowFromUndo()}
+            >
+              Send Now
+            </button>
+            <button
+              type="button"
+              className="btn-undo"
+              onClick={() => void cancelUndo()}
+            >
+              Recall
+            </button>
+          </>
         )}
       </div>
     </div>

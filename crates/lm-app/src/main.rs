@@ -1963,9 +1963,12 @@ struct ComposeAttachmentInput {
     data_base64: String,
 }
 
+const OUTBOX_CHANGED_EVENT: &str = "outbox:changed";
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn compose_and_queue(
+    app: tauri::AppHandle,
     state: tauri::State<'_, StoreHandles>,
     account_id: i64,
     from: String,
@@ -1979,6 +1982,7 @@ async fn compose_and_queue(
     in_reply_to: Option<String>,
     references: Option<Vec<String>>,
     hold_secs: Option<u32>,
+    send_at: Option<i64>,
 ) -> Result<i64, String> {
     let clean = |list: Vec<String>| -> Vec<String> {
         list.into_iter()
@@ -2026,6 +2030,7 @@ async fn compose_and_queue(
         .chain(bcc.iter())
         .cloned()
         .collect();
+    let effective_date = send_at.filter(|&ts| ts > now).unwrap_or(now);
     let message = compose::build_full_message(
         &compose::ComposeDraft {
             from: env.from.clone(),
@@ -2038,15 +2043,16 @@ async fn compose_and_queue(
             in_reply_to,
             references: references.unwrap_or_default(),
         },
-        now,
+        effective_date,
         &nonce[..16],
     );
     let hold = hold_secs.unwrap_or(0);
     let id = state
         .writer
         .write(move |conn| {
-            match submit::enqueue_submission_held(conn, account_id, &env, &message, None, now, hold)
-            {
+            match submit::enqueue_submission_scheduled(
+                conn, account_id, &env, &message, None, now, send_at, hold,
+            ) {
                 Ok(o) => {
                     let _ = contacts::record_previous_recipients(conn, &prev_recipients, now);
                     Ok(Ok(o.id))
@@ -2059,19 +2065,72 @@ async fn compose_and_queue(
 
     // ⚠ After the row is durable, never before.
     submit::wake();
+    let _ = tauri::Emitter::emit(&app, OUTBOX_CHANGED_EVENT, ());
     Ok(id)
 }
 
 #[tauri::command]
 async fn cancel_submission(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, StoreHandles>,
+    op_id: i64,
+    save_as_draft: Option<bool>,
+) -> Result<bool, String> {
+    let to_draft = save_as_draft.unwrap_or(false);
+    let now = unix_now();
+    let ok = state
+        .writer
+        .write(move |conn| {
+            if to_draft {
+                submit::cancel_submission_to_draft(conn, op_id, now)
+            } else {
+                submit::cancel_submission(conn, op_id)
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    if ok {
+        let _ = tauri::Emitter::emit(&app, OUTBOX_CHANGED_EVENT, ());
+    }
+    Ok(ok)
+}
+
+#[tauri::command]
+async fn send_submission_now(
+    app: tauri::AppHandle,
     state: tauri::State<'_, StoreHandles>,
     op_id: i64,
 ) -> Result<bool, String> {
-    state
+    let ok = state
         .writer
-        .write(move |conn| submit::cancel_submission(conn, op_id))
+        .write(move |conn| submit::send_submission_now(conn, op_id))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if ok {
+        submit::wake();
+        let _ = tauri::Emitter::emit(&app, OUTBOX_CHANGED_EVENT, ());
+    }
+    Ok(ok)
+}
+
+#[tauri::command]
+async fn reschedule_submission(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, StoreHandles>,
+    op_id: i64,
+    send_at: i64,
+) -> Result<bool, String> {
+    let now = unix_now();
+    let ok = state
+        .writer
+        .write(move |conn| submit::reschedule_submission(conn, op_id, send_at, now))
+        .await
+        .map_err(|e| e.to_string())?;
+    if ok {
+        submit::wake();
+        let _ = tauri::Emitter::emit(&app, OUTBOX_CHANGED_EVENT, ());
+    }
+    Ok(ok)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2479,6 +2538,7 @@ async fn list_outbox(
 
 #[tauri::command]
 async fn retry_submission(
+    app: tauri::AppHandle,
     state: tauri::State<'_, StoreHandles>,
     op_id: i64,
 ) -> Result<bool, String> {
@@ -2489,20 +2549,26 @@ async fn retry_submission(
         .map_err(|e| e.to_string())?;
     if ok {
         submit::wake();
+        let _ = tauri::Emitter::emit(&app, OUTBOX_CHANGED_EVENT, ());
     }
     Ok(ok)
 }
 
 #[tauri::command]
 async fn discard_submission(
+    app: tauri::AppHandle,
     state: tauri::State<'_, StoreHandles>,
     op_id: i64,
 ) -> Result<bool, String> {
-    state
+    let ok = state
         .writer
         .write(move |conn| submit::discard_submission(conn, op_id))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if ok {
+        let _ = tauri::Emitter::emit(&app, OUTBOX_CHANGED_EVENT, ());
+    }
+    Ok(ok)
 }
 
 #[tauri::command]
@@ -4770,6 +4836,8 @@ fn main() {
             setup_state,
             compose_and_queue,
             cancel_submission,
+            send_submission_now,
+            reschedule_submission,
             save_draft,
             delete_draft,
             list_drafts,
