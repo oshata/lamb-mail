@@ -8,7 +8,7 @@ import { allowRemoteFrom, archiveMessages, cancelSubmission, createMailbox, dele
 import { formatHoldDuration, getAiEnabledPref, getMarkReadDelayMs, getMinimizeOnClosePref, getNotificationsPref, hasAiEnabledPref, setAiEnabledPref } from "./lib/prefs";
 import type { OutboxEntry } from "./ipc/OutboxEntry";
 import { AssistantPanel } from "./components/AssistantPanel";
-import { CalendarView } from "./components/CalendarView";
+import { CalendarView, type CalendarSpan } from "./components/CalendarView";
 import { ContactsView } from "./components/ContactsView";
 import { OutboxView } from "./components/OutboxView";
 import { pageSize, useMessageWindow } from "./lib/window";
@@ -316,6 +316,46 @@ export function App() {
   const [body, setBody] = useState<MessageBody | null | undefined>(undefined);
   const [imip, setImip] = useState<ImipInvite | null>(null);
   const [mode, setMode] = useState<AppMode>("mail");
+  const [calSpan, setCalSpan] = useState<CalendarSpan>("month");
+  const [calAnchor, setCalAnchor] = useState<Date>(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  });
+  const [calSearch, setCalSearch] = useState("");
+  const [calNewEventTick, setCalNewEventTick] = useState(0);
+  const calHeadingLabel = useMemo(() => {
+    if (calSpan === "year") return String(calAnchor.getFullYear());
+    if (calSpan === "day") {
+      return calAnchor.toLocaleDateString([], {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+    }
+    return calAnchor.toLocaleDateString([], { month: "long", year: "numeric" });
+  }, [calAnchor, calSpan]);
+  const stepCalPeriod = useCallback(
+    (dir: -1 | 1) => {
+      setCalAnchor((d) => {
+        if (calSpan === "day") {
+          const next = new Date(d.getTime());
+          next.setDate(next.getDate() + dir);
+          return next;
+        }
+        if (calSpan === "week") {
+          const next = new Date(d.getTime());
+          next.setDate(next.getDate() + dir * 7);
+          return next;
+        }
+        if (calSpan === "month") {
+          return new Date(d.getFullYear(), d.getMonth() + dir, 1);
+        }
+        return new Date(d.getFullYear() + dir, d.getMonth(), 1);
+      });
+    },
+    [calSpan],
+  );
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [aiEnabled, setAiEnabled] = useState<boolean>(() => getAiEnabledPref());
   const onSetAiEnabled = useCallback((on: boolean) => {
@@ -1753,6 +1793,79 @@ export function App() {
               {...(boxes ? { scope, onScope: setScope, suggest: fetchSuggestions } : {})}
             />
           </>
+        ) : mode === "calendar" ? (
+          <>
+            <span className="cal-tb-heading">{calHeadingLabel}</span>
+            <button
+              type="button"
+              className="btn primary cal-tb-new"
+              onClick={() => setCalNewEventTick((n) => n + 1)}
+            >
+              + New Event
+            </button>
+            <div className="cal-views" role="tablist" aria-label="Calendar span">
+              {(["day", "week", "month", "year"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={calSpan === v}
+                  className={`cal-view-btn${calSpan === v ? " active" : ""}`}
+                  onClick={() => setCalSpan(v)}
+                >
+                  {v[0]?.toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn cal-tb-sync"
+              onClick={() => {
+                setSettingsInitialTab("data");
+                setSettingsOpen(true);
+              }}
+            >
+              Sync
+            </button>
+            <div className="cal-tb-nav">
+              <button
+                type="button"
+                className="btn"
+                aria-label="Previous period"
+                onClick={() => stepCalPeriod(-1)}
+              >
+                ◀
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const now = new Date();
+                  setCalAnchor(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+                }}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                className="btn"
+                aria-label="Next period"
+                onClick={() => stepCalPeriod(1)}
+              >
+                ▶
+              </button>
+            </div>
+            <div className="cal-tb-search">
+              <Icon name="search" size={14} />
+              <input
+                type="search"
+                aria-label="Search calendar"
+                placeholder="Search"
+                value={calSearch}
+                onChange={(e) => setCalSearch(e.currentTarget.value)}
+              />
+            </div>
+          </>
         ) : (
           <div className="toolbar-spacer" />
         )}
@@ -1791,12 +1904,15 @@ export function App() {
       <div className="panes">
         {mode === "calendar" ? (
           <CalendarView
+            span={calSpan}
+            onSpanChange={setCalSpan}
+            anchor={calAnchor}
+            onAnchorChange={setCalAnchor}
+            searchQuery={calSearch}
+            newEventTick={calNewEventTick}
+            showRail={sidebar}
             refreshTick={syncRefreshTick}
             onOpenContacts={() => setMode("contacts")}
-            onOpenSync={() => {
-              setSettingsInitialTab("data");
-              setSettingsOpen(true);
-            }}
           />
         ) : mode === "contacts" ? (
           <ContactsView
@@ -2233,7 +2349,7 @@ export function App() {
             aria-label="About Lamb Mail"
           >
             <h2>Lamb Mail</h2>
-            <p className="about-ver">Version 0.2.6</p>
+            <p className="about-ver">Version 0.2.7</p>
             <p className="about-desc">
               Desktop email, calendar, and contacts for Linux.
             </p>

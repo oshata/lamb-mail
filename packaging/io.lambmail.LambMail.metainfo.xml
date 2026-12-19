@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.2.7" date="2026-12-18">
+      <description>
+        <p>Unify Calendar controls into the top toolbar (period heading, + New Event, Day/Week/Month/Year switcher, Sync, Prev/Today/Next, and live event Search), move Quick Add natural-language entry inside the + New Event dialog, and let the calendar grid fill the entire pane height.</p>
+      </description>
+    </release>
     <release version="0.2.6" date="2026-12-18">
       <description>
         <p>Redesign the Compose toolbar with upper-left Send, Send Later/delay timer (plus per-message recall delay), Aa text formatting toggle with a full-featured drop-down formatting bar below Subject, Attachment, Emoji Center, Message Settings (Cc, Bcc, Reply-To, Priority, and Meeting invite .ics attachments), and AI Draft Assistant button.</p>

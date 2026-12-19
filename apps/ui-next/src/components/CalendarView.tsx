@@ -18,7 +18,7 @@ const HOUR_START = 7;
 const HOUR_COUNT = 16; // 07:00 .. 22:00
 const HOUR_PX = 44;
 
-type ViewSpan = "day" | "week" | "month" | "year";
+export type CalendarSpan = "day" | "week" | "month" | "year";
 
 interface EventDraft {
   id: number | null;
@@ -54,7 +54,7 @@ function addDays(d: Date, n: number): Date {
   return copy;
 }
 
-function computeWindow(anchor: Date, span: ViewSpan): { start: Date; end: Date } {
+function computeWindow(anchor: Date, span: CalendarSpan): { start: Date; end: Date } {
   const base = startOfDay(anchor);
   if (span === "day") {
     return { start: base, end: addDays(base, 1) };
@@ -88,16 +88,28 @@ function formatTimeShort(unixSecs: number): string {
 }
 
 export function CalendarView({
+  span,
+  onSpanChange,
+  anchor,
+  onAnchorChange,
+  searchQuery = "",
+  newEventTick = 0,
+  showRail = true,
   onOpenContacts,
-  onOpenSync,
   refreshTick,
 }: {
+  readonly span: CalendarSpan;
+  readonly onSpanChange: (span: CalendarSpan) => void;
+  readonly anchor: Date;
+  readonly onAnchorChange: (d: Date) => void;
+  readonly searchQuery?: string;
+  readonly newEventTick?: number;
+  readonly showRail?: boolean;
   readonly onOpenContacts?: () => void;
-  readonly onOpenSync?: () => void;
   readonly refreshTick?: number;
-} = {}) {
-  const [span, setSpan] = useState<ViewSpan>("month");
-  const [anchor, setAnchor] = useState<Date>(() => startOfDay(new Date()));
+}) {
+  const setSpan = onSpanChange;
+  const setAnchor = onAnchorChange;
   const [calendars, setCalendars] = useState<readonly CalendarInfo[]>([]);
   const [occurrences, setOccurrences] = useState<readonly EventOccurrence[]>([]);
   const [addingCal, setAddingCal] = useState(false);
@@ -143,11 +155,23 @@ export function CalendarView({
     [calendars],
   );
 
+  const visibleOccurrences = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return occurrences;
+    const calNameById = new Map(calendars.map((c) => [Number(c.id), c.name.toLowerCase()]));
+    return occurrences.filter(
+      (o) =>
+        o.summary.toLowerCase().includes(q) ||
+        (o.location ?? "").toLowerCase().includes(q) ||
+        (calNameById.get(Number(o.calendarId)) ?? "").includes(q),
+    );
+  }, [occurrences, calendars, searchQuery]);
+
   const yearDayEvents = useMemo(() => {
     const map = new Map<string, { colours: string[]; titles: string[] }>();
     if (span !== "year") return map;
     const yr = anchor.getFullYear();
-    for (const o of occurrences) {
+    for (const o of visibleOccurrences) {
       const s = new Date(Number(o.startUtc) * 1000);
       const rawEnd = new Date(Number(o.endUtc) * 1000);
       const startDay = startOfDay(s);
@@ -173,7 +197,7 @@ export function CalendarView({
       }
     }
     return map;
-  }, [occurrences, span, anchor]);
+  }, [visibleOccurrences, span, anchor]);
 
   const createFromNl = useCallback(async () => {
     if (!nlPreview) return;
@@ -292,29 +316,37 @@ export function CalendarView({
     }
   }, [newCalName, newCalColour, reload]);
 
-  const stepPeriod = (dir: -1 | 1) => {
-    if (span === "day") setAnchor((d) => addDays(d, dir));
-    else if (span === "week") setAnchor((d) => addDays(d, dir * 7));
-    else if (span === "month")
-      setAnchor((d) => new Date(d.getFullYear(), d.getMonth() + dir, 1));
-    else setAnchor((d) => new Date(d.getFullYear() + dir, d.getMonth(), 1));
-  };
+  const applyNlPreview = useCallback(() => {
+    if (!nlPreview || !eventDraft) return;
+    setEventDraft({
+      ...eventDraft,
+      summary: nlPreview.title,
+      location: nlPreview.location ?? "",
+      startLocal: toLocalInputValue(Number(nlPreview.startUtc)),
+      endLocal: toLocalInputValue(Number(nlPreview.endUtc)),
+      isAllDay: nlPreview.isAllDay,
+      rrule: nlPreview.rrule ?? "",
+    });
+    setNlText("");
+    setNlPreview(null);
+  }, [nlPreview, eventDraft]);
 
-  const monthDays = useMemo(() => {
-    const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-    const gridStart = addDays(first, -first.getDay());
-    return Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
-  }, [anchor]);
+  useEffect(() => {
+    if (newEventTick <= 0) return;
+    setNlText("");
+    setNlPreview(null);
+    openNewEvent();
+  }, [newEventTick, openNewEvent]);
 
   const occsForDay = useCallback(
     (day: Date) => {
       const dStart = Math.floor(startOfDay(day).getTime() / 1000);
       const dEnd = Math.floor(addDays(startOfDay(day), 1).getTime() / 1000);
-      return occurrences.filter(
+      return visibleOccurrences.filter(
         (o) => Number(o.startUtc) < dEnd && Number(o.endUtc) > dStart,
       );
     },
-    [occurrences],
+    [visibleOccurrences],
   );
 
   const weekDays = useMemo(() => {
@@ -323,16 +355,15 @@ export function CalendarView({
     return Array.from({ length: 7 }, (_, i) => addDays(start, i));
   }, [anchor]);
 
-  const headingLabel = useMemo(() => {
-    if (span === "year") return String(anchor.getFullYear());
-    if (span === "day") {
-      return anchor.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" });
-    }
-    return anchor.toLocaleDateString([], { month: "long", year: "numeric" });
-  }, [anchor, span]);
+  const monthDays = useMemo(() => {
+    const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+    const gridStart = addDays(first, -first.getDay());
+    return Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
+  }, [anchor]);
 
   return (
     <div className="cal-shell">
+      {showRail && (
       <aside className="cal-rail">
         <div className="cal-mini">
           <div className="cal-mini-head">
@@ -432,106 +463,29 @@ export function CalendarView({
           ))}
         </div>
       </aside>
+      )}
 
       <main className="cal-main">
-        <div className="cal-header-bar">
-          <div className="cal-top">
-            <div className="cal-nav">
-              <button
-                type="button"
-                className="btn"
-                aria-label="Previous period"
-                onClick={() => stepPeriod(-1)}
-              >
-                ◀
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setAnchor(startOfDay(new Date()))}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                className="btn"
-                aria-label="Next period"
-                onClick={() => stepPeriod(1)}
-              >
-                ▶
-              </button>
-              <h2 className="cal-heading">{headingLabel}</h2>
-            </div>
-
-            <div className="cal-actions">
-              <div className="cal-views" role="tablist" aria-label="Calendar span">
-                {(["day", "week", "month", "year"] as const).map((v) => (
+        <div className="cal-content-area">
+          {searchQuery.trim() && (
+            <div className="cal-search-bar" role="status">
+              <span className="cal-search-lbl">
+                {visibleOccurrences.length} matching {visibleOccurrences.length === 1 ? "event" : "events"}
+              </span>
+              <div className="cal-search-chips">
+                {visibleOccurrences.slice(0, 6).map((o) => (
                   <button
-                    key={v}
+                    key={`${o.eventId}:${o.startUtc}`}
                     type="button"
-                    role="tab"
-                    aria-selected={span === v}
-                    className={`cal-view-btn${span === v ? " active" : ""}`}
-                    onClick={() => setSpan(v)}
+                    className="cal-chip"
+                    onClick={() => openOccurrence(o)}
                   >
-                    {v[0]?.toUpperCase() + v.slice(1)}
+                    {o.summary}
                   </button>
                 ))}
               </div>
-              {onOpenSync && (
-                <button type="button" className="btn" onClick={onOpenSync}>
-                  Sync
-                </button>
-              )}
-              <button type="button" className="btn primary" onClick={() => openNewEvent()}>
-                + New Event
-              </button>
             </div>
-          </div>
-
-          <div className="cal-nl">
-            <input
-              type="text"
-              className="cal-nl-input"
-              aria-label="Quick event entry"
-              placeholder="Quick add: e.g. lunch with Sam Thursday 1pm at Blue Bottle"
-              value={nlText}
-              onChange={(e) => setNlText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && nlPreview) {
-                  e.preventDefault();
-                  void createFromNl();
-                } else if (e.key === "Escape") {
-                  setNlText("");
-                  setNlPreview(null);
-                }
-              }}
-            />
-            {nlPreview && (
-              <div className="cal-chips">
-                <span className="cal-chip">{nlPreview.title}</span>
-                <span className="cal-chip">
-                  {new Date(Number(nlPreview.startUtc) * 1000).toLocaleString([], {
-                    month: "short",
-                    day: "numeric",
-                    hour: nlPreview.isAllDay ? undefined : "numeric",
-                    minute: nlPreview.isAllDay ? undefined : "2-digit",
-                  })}
-                </span>
-                {nlPreview.location && <span className="cal-chip">@ {nlPreview.location}</span>}
-                {nlPreview.rrule && <span className="cal-chip">{nlPreview.rrule}</span>}
-                {nlPreview.attendees.length > 0 && (
-                  <span className="cal-chip">{nlPreview.attendees.join(", ")}</span>
-                )}
-                <button type="button" className="btn" onClick={() => void createFromNl()}>
-                  Add Event
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="cal-content-area">
+          )}
           {statusError && (
           <div className="linkbar" role="alert">
             <span className="linkbar-note">{statusError}</span>
@@ -737,7 +691,7 @@ export function CalendarView({
               const firstDow = mDate.getDay();
               const daysInMonth = new Date(yr, m + 1, 0).getDate();
               const today = new Date();
-              const count = occurrences.filter((o) => {
+              const count = visibleOccurrences.filter((o) => {
                 const d = new Date(Number(o.startUtc) * 1000);
                 return d.getFullYear() === yr && d.getMonth() === m;
               }).length;
@@ -818,6 +772,58 @@ export function CalendarView({
             }}
           >
             <h3>{eventDraft.id === null ? "New Event" : "Edit Event"}</h3>
+            {eventDraft.id === null && (
+              <div className="cal-nl-inline">
+                <input
+                  type="text"
+                  className="cal-nl-input"
+                  aria-label="Quick event entry"
+                  autoFocus
+                  placeholder="Quick add: e.g. lunch with Sam Thu 1pm at Blue Bottle"
+                  value={nlText}
+                  onChange={(e) => setNlText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && nlPreview) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void createFromNl().then(() => setEventDraft(null));
+                    } else if (e.key === "Escape") {
+                      e.stopPropagation();
+                      if (nlText) {
+                        setNlText("");
+                        setNlPreview(null);
+                      } else {
+                        setEventDraft(null);
+                      }
+                    }
+                  }}
+                />
+                {nlPreview && (
+                  <div className="cal-chips">
+                    <span className="cal-chip">{nlPreview.title}</span>
+                    <span className="cal-chip">
+                      {new Date(Number(nlPreview.startUtc) * 1000).toLocaleString([], {
+                        month: "short",
+                        day: "numeric",
+                        hour: nlPreview.isAllDay ? undefined : "numeric",
+                        minute: nlPreview.isAllDay ? undefined : "2-digit",
+                      })}
+                    </span>
+                    {nlPreview.location && <span className="cal-chip">@ {nlPreview.location}</span>}
+                    <button type="button" className="btn" onClick={applyNlPreview}>
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => void createFromNl().then(() => setEventDraft(null))}
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <label className="cal-f">
               <span>Calendar</span>
               <select
@@ -840,7 +846,7 @@ export function CalendarView({
               <span>Title</span>
               <input
                 type="text"
-                autoFocus
+                autoFocus={eventDraft.id !== null}
                 disabled={eventDraft.readOnly}
                 value={eventDraft.summary}
                 onChange={(e) => setEventDraft({ ...eventDraft, summary: e.target.value })}
