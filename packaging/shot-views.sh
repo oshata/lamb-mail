@@ -6,11 +6,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APPIMAGE="${1:-$ROOT/dist/Lamb-Mail-0.2.7-x86_64.AppImage}"
+APPIMAGE="${1:-$ROOT/dist/Lamb-Mail-0.2.8-x86_64.AppImage}"
 [ -f "$APPIMAGE" ] || { echo "no AppImage at $APPIMAGE" >&2; exit 1; }
 APPIMAGE="$(readlink -f "$APPIMAGE")"
 IMAGE="${SHOT_IMAGE:-ubuntu:24.04}"
-OUT="$ROOT/dist/shots-v027"
+OUT="$ROOT/dist/shots-v028"
 
 mkdir -p "$OUT"
 
@@ -111,12 +111,10 @@ docker run --rm --network host \
           WID=\$(xdotool search --onlyvisible --class \"\" 2>/dev/null | head -1 || true)
           [ -n \"\$WID\" ] && xdotool windowfocus --sync \"\$WID\" || true
           xwd -root -silent | convert xwd:- png:/out/mail-$mode.png
-          xdotool key Super_L+2 || true
-          xdotool mousemove 215 96 click 1 || true
+          xdotool mousemove 154 100 click 1 mousemove 700 450 || true
           sleep 2
           xwd -root -silent | convert xwd:- png:/out/calendar-$mode.png
-          xdotool key Super_L+3 || true
-          xdotool mousemove 295 96 click 1 || true
+          xdotool mousemove 183 100 click 1 mousemove 700 450 || true
           sleep 2
           xwd -root -silent | convert xwd:- png:/out/contacts-$mode.png
           if [ \"$mode\" = \"dark\" ]; then

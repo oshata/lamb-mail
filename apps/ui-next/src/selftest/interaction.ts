@@ -668,9 +668,15 @@ export const INTERACTION_CASES: readonly Case[] = [
     required: true,
     run: async () => {
       const segs = () => qa(".mode-switch .mode-seg");
-      const mailBtn = segs().find((el) => el.textContent?.includes("Mail"));
-      const calBtn = segs().find((el) => el.textContent?.includes("Calendar"));
-      const contactsBtn = segs().find((el) => el.textContent?.includes("Contacts"));
+      const mailBtn = segs().find(
+        (el) => el.getAttribute("aria-label") === "Mail" || el.textContent?.includes("Mail"),
+      );
+      const calBtn = segs().find(
+        (el) => el.getAttribute("aria-label") === "Calendar" || el.textContent?.includes("Calendar"),
+      );
+      const contactsBtn = segs().find(
+        (el) => el.getAttribute("aria-label") === "Contacts" || el.textContent?.includes("Contacts"),
+      );
       if (!mailBtn || !calBtn || !contactsBtn) return false;
       try {
         click(calBtn);

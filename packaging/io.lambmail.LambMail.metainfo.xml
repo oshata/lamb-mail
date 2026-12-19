@@ -31,6 +31,11 @@
   <url type="bugtracker">https://github.com/oshata/lamb-mail/issues</url>
 
   <releases>
+    <release version="0.2.8" date="2026-12-18">
+      <description>
+        <p>Switch Mail, Calendar, and Contacts workspace tabs to icon-only buttons, replace the + New Event toolbar button with a compact circular green + bubble, and remove the Sync button from the Calendar toolbar (CalDAV/CardDAV sync remains in Settings → Import).</p>
+      </description>
+    </release>
     <release version="0.2.7" date="2026-12-18">
       <description>
         <p>Unify Calendar controls into the top toolbar (period heading, + New Event, Day/Week/Month/Year switcher, Sync, Prev/Today/Next, and live event Search), move Quick Add natural-language entry inside the + New Event dialog, and let the calendar grid fill the entire pane height.</p>

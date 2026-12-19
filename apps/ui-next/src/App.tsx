@@ -1714,32 +1714,35 @@ export function App() {
           <button
             type="button"
             role="tab"
+            aria-label="Mail"
+            title="Mail"
             aria-selected={mode === "mail"}
             className={`mode-seg${mode === "mail" ? " active" : ""}`}
             onClick={() => setMode("mail")}
           >
-            <Icon name="envelope" size={14} />
-            <span>Mail</span>
+            <Icon name="envelope" size={15} />
           </button>
           <button
             type="button"
             role="tab"
+            aria-label="Calendar"
+            title="Calendar"
             aria-selected={mode === "calendar"}
             className={`mode-seg${mode === "calendar" ? " active" : ""}`}
             onClick={() => setMode("calendar")}
           >
-            <Icon name="calendar" size={14} />
-            <span>Calendar</span>
+            <Icon name="calendar" size={15} />
           </button>
           <button
             type="button"
             role="tab"
+            aria-label="Contacts"
+            title="Contacts"
             aria-selected={mode === "contacts"}
             className={`mode-seg${mode === "contacts" ? " active" : ""}`}
             onClick={() => setMode("contacts")}
           >
-            <Icon name="contacts" size={14} />
-            <span>Contacts</span>
+            <Icon name="contacts" size={15} />
           </button>
         </div>
         {mode === "mail" ? (
@@ -1799,9 +1802,11 @@ export function App() {
             <button
               type="button"
               className="btn primary cal-tb-new"
+              aria-label="New Event"
+              title="New Event"
               onClick={() => setCalNewEventTick((n) => n + 1)}
             >
-              + New Event
+              +
             </button>
             <div className="cal-views" role="tablist" aria-label="Calendar span">
               {(["day", "week", "month", "year"] as const).map((v) => (
@@ -1817,16 +1822,6 @@ export function App() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              className="btn cal-tb-sync"
-              onClick={() => {
-                setSettingsInitialTab("data");
-                setSettingsOpen(true);
-              }}
-            >
-              Sync
-            </button>
             <div className="cal-tb-nav">
               <button
                 type="button"
@@ -2349,7 +2344,7 @@ export function App() {
             aria-label="About Lamb Mail"
           >
             <h2>Lamb Mail</h2>
-            <p className="about-ver">Version 0.2.7</p>
+            <p className="about-ver">Version 0.2.8</p>
             <p className="about-desc">
               Desktop email, calendar, and contacts for Linux.
             </p>
